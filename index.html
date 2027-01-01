@@ -315,6 +315,7 @@ h3{font-size:19px;margin:32px 0 4px}
  <button role="tab" data-t="quiz" aria-selected="false">Kelime testi</button>
  <button role="tab" data-t="gram" aria-selected="false">Dilbilgisi</button>
  <button role="tab" data-t="sent" aria-selected="false">Cümle kur</button>
+ <button role="tab" data-t="ses" aria-selected="false">🎙️ Sesimi tanıt</button>
  <button role="tab" data-t="verb" aria-selected="false">Düzensiz fiiller</button>
  <button role="tab" data-t="dia" aria-selected="false">Diyalog</button>
  <button role="tab" data-t="ceviri" aria-selected="false">Çeviri</button>
@@ -356,6 +357,12 @@ h3{font-size:19px;margin:32px 0 4px}
  <section id="p-sent" class="hide">
   <div class="bar"><h2>Kelimeleri sıraya koy</h2><div class="meta" id="ssc"></div></div>
   <div class="card" id="sn"></div>
+ </section>
+ <section id="p-ses" class="hide">
+  <div class="bar"><h2>Şunları tekrarla</h2><div class="meta" id="vcn"></div></div>
+  <div class="card" id="vc"></div>
+  <div id="vcl"></div>
+  <p class="note">Her kelimeyi önce dinle, sonra iki kez söyle. Program sesinin izini saklar ve konuşarak cevapladığın kelime kartlarında söyleyişini bu kayıtlarla da karşılaştırır. Kelimeyi doğru söylemeye özen göster: yanlış kaydedilen söyleyiş sonra doğru sayılabilir. Kayıtlar yalnızca bu cihazda, bu tarayıcıda durur; sesin kendisi saklanmaz.</p>
  </section>
  <section id="p-verb" class="hide">
   <div class="bar"><h2>Düzensiz fiiller</h2></div>
@@ -957,6 +964,7 @@ const spkTurn=p=>micOK()&&!muted()&&Math.random()<p;
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>';
 function micStart(c){sayN++;try{speechSynthesis.cancel()}catch(e){}micCur=Object.assign({fin:'',last:'',live:false,alts:[]},c);const p=micCur.part;micCur.part=t=>{micCur.last=t;micAlt(micCur,micCur.fin+' '+t);p((micCur.fin+' '+t).trim())};
  clearTimeout(micTo);micTo=setTimeout(micStop,15000);
+ if(micCur.vw&&vcOK()){if(!vcMob)vcRd(micCur);else if(vcHas(micCur.vw)&&vcPhone!==micCur.vw){vcSolo(micCur);return}else vcPhone=''}
  if(dicN){dicN.start({language:'en'}).catch(e=>micFail(e&&e.code));return}
  try{const r=new SR();r.lang='en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=10;
   r.onresult=ev=>{if(!micCur)return;let fin='',part='';for(const x of ev.results){if(x.isFinal)fin+=x[0].transcript+' ';else part+=x[0].transcript}
@@ -968,12 +976,13 @@ function micStart(c){sayN++;try{speechSynthesis.cancel()}catch(e){}micCur=Object
    if(ps==='prompt'){if(++n<5){clearTimeout(micTo);micTo=setTimeout(micStop,15000);return setTimeout(wd,6000)}}
    else if(++g<2)return setTimeout(wd,4500);try{r.abort()}catch(e){}srBroken=true;micFail('no-service')};setTimeout(wd,6000)}catch(e){micFail('start')}}
 // Mikrofon açılmadan konuşulursa kelimenin başı kesilir; "Şimdi söyle" yazısı ancak ses alınmaya başlayınca çıkar
-function micReady(c){if(c&&c===micCur&&!c.rdy){c.rdy=true;if(c.ready)c.ready()}}
-function micStop(){clearTimeout(micTo);if(!micCur)return;const c=micCur;setTimeout(()=>{if(micCur===c)micEnd()},2500);if(dicN)dicN.stop().catch(()=>{}).finally(micEnd);else if(micRec)try{micRec.stop()}catch(e){micEnd()}}
-function micEnd(){clearTimeout(micTo);const c=micCur;if(!c)return;micCur=null;micRec=null;const t=(c.fin+' '+c.last).trim();c.done(t||c.alts[0]||'',c.alts)}
+function micReady(c){if(c&&c.rec&&!c.recUp){c.want=true;return}if(c&&c===micCur&&!c.rdy){c.rdy=true;if(c.ready)c.ready()}}
+function micStop(){clearTimeout(micTo);if(!micCur)return;const c=micCur;if(c.solo){c.solo();return}setTimeout(()=>{if(micCur===c)micEnd()},2500);if(dicN)dicN.stop().catch(()=>{}).finally(micEnd);else if(micRec)try{micRec.stop()}catch(e){micEnd()}}
+function micEnd(){clearTimeout(micTo);const c=micCur;if(!c)return;micCur=null;micRec=null;const t=(c.fin+' '+c.last).trim();const h=t||c.alts[0]||'';if(!c.rec)return c.done(h,c.alts);
+ vcEnd(c).then(f=>vcMatch(c.vw,f)?c.done(c.vw,[c.vw],{f,own:true}):c.done(h,c.alts,{f}))}
 // Tanımanın bütün tahminleri saklanır; cevap bunların en uygununa göre değerlendirilir
 function micAlt(c,t){t=t.trim();if(t&&!c.alts.includes(t)&&c.alts.length<40)c.alts.push(t)}
-function micFail(code){clearTimeout(micTo);const c=micCur;micCur=null;micRec=null;if(code==='not_granted'||code==='not-allowed'||code==='service-not-allowed')micDenied=true;if(c)c.err(code)}
+function micFail(code){clearTimeout(micTo);const c=micCur;micCur=null;micRec=null;if(code==='not_granted'||code==='not-allowed'||code==='service-not-allowed')micDenied=true;if(!c)return;if(!c.rec)return c.err(code);vcEnd(c).then(f=>!micDenied&&vcMatch(c.vw,f)?c.done(c.vw,[c.vw],{f,own:true}):c.err(code))}
 // Söylenen ile hedef cümleyi kelime kelime karşılaştırır
 // Aynı okunan kelimeler: konuşma tanıma hangisini yazarsa yazsın doğru sayılır
 const HOMO=['two to too','four for','eight ate','one won','sea see','son sun','right write','know no','knows nose','hear here','buy by bye','meat meet','week weak','flour flower','wear where','their there theyre','hour our','blue blew','red read','new knew','night knight','eye i','pair pear','tail tale','mail male','piece peace','hole whole','road rode','wait weight','sell cell','break brake','plane plain','stair stare','bear bare','hair hare','rain reign','your youre','its its','tea t','bee be b','you u','are r','why y','sale sail','steak stake','wood would','threw through','past passed','allowed aloud','cent sent scent','fair fare','waste waist','board bored','check cheque','dear deer','egg eg eck ag'].map(x=>x.split(' '));
@@ -1000,15 +1009,64 @@ function spk1(target,heard){const T=target.split(/\s+/).map(w=>({w,n:enN(w)})).f
  const win=T.length===1?(H.length<=3?3:0):4;
  const res=T.map(t=>{for(let j=p;j<Math.min(H.length,p+win);j++){if(wordOk(H[j],t.n)||(T.length===1&&nearW(H[j],t.n))){p=j+1;return{...t,ok:true}}}return{...t,ok:false}});
  return{res,sc:res.length?Math.round(res.filter(x=>x.ok).length/res.length*100):0,h:heard}}
+// Ses izi: kelimenin sesinden konuşana özgü kısa bir sayı dizisi çıkarır (sesin kendisi değildir, geri dinlenemez)
+const AC_N=12,AC_MEL=(()=>{const m=f=>2595*Math.log10(1+f/700),im=x=>700*(10**(x/2595)-1),a=m(100),b=m(7000),p=[];for(let i=0;i<26;i++)p.push(Math.floor(513*im(a+(b-a)*i/25)/16000));return p})();
+function acFFT(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+ for(let L=2;L<=n;L<<=1){const w=-2*Math.PI/L;for(let i=0;i<n;i+=L)for(let k=0;k<L/2;k++){const c=Math.cos(w*k),s=Math.sin(w*k),a=i+k,b=a+L/2,x=re[b]*c-im[b]*s,y=re[b]*s+im[b]*c;re[b]=re[a]-x;im[b]=im[a]-y;re[a]+=x;im[a]+=y}}}
+// pcm: 16 kHz tek kanal. Sessizlik kırpılır; konuşma yoksa null döner
+function acFeat(pcm){const H=160,W=400,nf=Math.floor((pcm.length-W)/H);if(nf<12)return null;const en=new Float32Array(nf);let pk=0;
+ for(let i=0;i<nf;i++){let s=0;for(let j=0;j<W;j++){const v=pcm[i*H+j];s+=v*v}en[i]=10*Math.log10(s/W+1e-9);if(en[i]>pk||!i)pk=en[i]}
+ const so=[...en].sort((a,b)=>a-b),fl=so[Math.floor(nf*.1)],th=Math.max(pk-32,Math.min(fl+9,pk-12));if(pk<-55)return null;
+ let c=en.indexOf(pk),a=c,b=c,g=0;for(let i=c;i>=0;i--){if(en[i]>th){a=i;g=0}else if(++g>22)break}g=0;for(let i=c;i<nf;i++){if(en[i]>th){b=i;g=0}else if(++g>22)break}
+ a=Math.max(0,a-2);b=Math.min(nf-1,b+2);if(b-a<12)return null;
+ const C=[],re=new Float64Array(512),im=new Float64Array(512);
+ for(let i=a;i<=b;i++){re.fill(0);im.fill(0);for(let j=0;j<W;j++){const k=i*H+j;re[j]=(pcm[k]-.97*(k?pcm[k-1]:0))*(.54-.46*Math.cos(2*Math.PI*j/(W-1)))}acFFT(re,im);
+  const E=[];for(let m=0;m<24;m++){let s=0;const p=AC_MEL[m],q=AC_MEL[m+1],r=AC_MEL[m+2];for(let k=p;k<=r;k++){const w=k<q?(k-p)/Math.max(1,q-p):(r-k)/Math.max(1,r-q);s+=w*(re[k]*re[k]+im[k]*im[k])}E.push(Math.log(s+1e-6))}
+  const v=[];for(let k=1;k<=AC_N;k++){let s=0;for(let m=0;m<24;m++)s+=E[m]*Math.cos(Math.PI*k*(m+.5)/24);v.push(s*(1+6*Math.sin(Math.PI*k/22))/7)}C.push(v)}
+ const n=Math.floor(C.length/2),o=new Int8Array(n*AC_N);for(let k=0;k<AC_N;k++){let mu=0;for(const r of C)mu+=r[k];mu/=C.length;for(let i=0;i<n;i++)o[i*AC_N+k]=Math.max(-127,Math.min(127,Math.round(((C[2*i][k]+C[2*i+1][k])/2-mu)*6)))}
+ return o}
+// İki ses izi arasındaki uzaklık (zaman esnetmeli karşılaştırma); küçük = benzer
+function acDist(A,B){const n=A.length/AC_N,m=B.length/AC_N;if(n/m>2.3||m/n>2.3)return 1e9;const d=(X,N,i)=>{const r=[],p=Math.max(0,i-1)*AC_N,q=Math.min(N-1,i+1)*AC_N;for(let k=0;k<AC_N;k++)r.push(X[i*AC_N+k],(X[q+k]-X[p+k])*.8);return r};
+ const a=[],b=[];for(let i=0;i<n;i++)a.push(d(A,n,i));for(let j=0;j<m;j++)b.push(d(B,m,j));let p=new Float64Array(m+1).fill(1e9);p[0]=0;const bw=Math.max(8,Math.abs(n-m)+6);
+ for(let i=1;i<=n;i++){const q=new Float64Array(m+1).fill(1e9),c0=i*m/n;for(let j=Math.max(1,Math.floor(c0-bw));j<=Math.min(m,Math.ceil(c0+bw));j++){let s=0;const x=a[i-1],y=b[j-1];for(let k=0;k<x.length;k++){const t=x[k]-y[k];s+=t*t}s=Math.sqrt(s);q[j]=Math.min(p[j-1]+2*s,p[j]+s,q[j-1]+s)}p=q}
+ return p[m]/(n+m)}
+// ---- Kullanıcının kendi ses kayıtları: yalnızca bu cihazda, kelime başına en çok 5 ses izi ----
+const VK='ing-ses-v1';let VO={};try{VO=JSON.parse(localStorage.getItem(VK))||{}}catch(e){}
+const vcSave=()=>{try{localStorage.setItem(VK,JSON.stringify(VO));return true}catch(e){return false}};
+const vcB=f=>btoa(String.fromCharCode(...new Uint8Array(f.buffer))),vcF=b=>new Int8Array([...atob(b)].map(c=>c.charCodeAt(0)));
+const vcMem={};const vcOf=w=>(VO[w]||[]).map(x=>vcMem[x[0]]||(vcMem[x[0]]=vcF(x[0])));
+const vcHas=w=>!!(VO[enN(w)]||[]).length;
+let vcNo=false;const vcOK=()=>!dicN&&!vcNo&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&(window.AudioContext||window.webkitAudioContext));
+const vcMob=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+// own=1: kullanıcının özellikle yaptığı kayıt; own=0: doğru bilinen cevaptan kendiliğinden öğrenilen
+function vcAdd(w,f,own){w=enN(w);if(!f||!w)return false;const a=VO[w]||(VO[w]=[]);a.push([vcB(f),own?1:0]);while(a.length>5){const i=a.findIndex(x=>!x[1]);a.splice(i<0?0:i,1)}return vcSave()}
+// Söyleyiş bu kelimenin kayıtlarına yeterince yakın ve başka bir kelimenin kaydına daha yakın değilse eşleşir
+function vcMatch(w,f){w=enN(w);const own=vcOf(w);if(!f||!own.length)return false;const d=Math.min(...own.map(x=>acDist(f,x)));if(d>58)return false;
+ let o=1e9,n=0;for(const k in VO)if(k!==w&&!HOMO.some(g=>g.includes(k)&&g.includes(w))){n++;for(const x of vcOf(k))o=Math.min(o,acDist(f,x))}
+ let th=46;if(own.length>1){const q=[];own.forEach((x,i)=>own.forEach((y,j)=>{if(i<j)q.push(acDist(x,y))}));q.sort((a,b)=>a-b);th=Math.max(42,Math.min(50,q[q.length>>1]*1.25))}
+ return d<o&&(d<=th||(n>=8&&d<o*.8))}
+// Mikrofon kaydı: stop() ses izini verir. auto: konuşma bitince kendiliğinden durur
+async function vcRec(o={}){const md=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}});
+ const X=new (window.AudioContext||window.webkitAudioContext)();try{await X.resume()}catch(e){}const sr=X.sampleRate,q=X.createMediaStreamSource(md),p=X.createScriptProcessor(2048,1,1),B=[];let end=null,nf=1,sp=0,si=0,t=0;
+ p.onaudioprocess=e=>{if(end)return;const x=new Float32Array(e.inputBuffer.getChannelData(0));B.push(x);if(B.length*2048/sr>16)B.shift();let s=0;for(const v of x)s+=v*v;s=Math.sqrt(s/x.length);const dt=2048/sr;t+=dt;
+  if(t<.25){nf=Math.min(nf,s);return}if(s>Math.max(.008,Math.min(nf,.03)*3)){sp+=dt;si=0}else si+=dt;if(o.auto&&((sp>.12&&si>.7)||t>5)&&o.auto){const f=o.auto;o.auto=null;f()}};
+ q.connect(p);p.connect(X.destination);
+ return{stop(){return end||(end=(async()=>{p.disconnect();q.disconnect();md.getTracks().forEach(k=>k.stop());const n=B.length*2048;let r=null;try{if(n){const O=new OfflineAudioContext(1,Math.ceil(n/sr*16000),16000),b=O.createBuffer(1,n,sr),c=b.getChannelData(0);B.forEach((x,i)=>c.set(x,i*2048));const z=O.createBufferSource();z.buffer=b;z.connect(O.destination);z.start();r=acFeat((await O.startRendering()).getChannelData(0))}}catch(e){}X.close().catch(()=>{});return r})())}}}
+// Kelime kartında tanımayla birlikte kayıt da alınır; telefonda mikrofon paylaşılamadığı için önce yalnızca kayıt denenir
+let vcPhone='';const vcRd=c=>{c.rec=vcRec().catch(()=>null);c.recUp=false;c.rec.then(()=>{c.recUp=true;if(c.want)micReady(c)});setTimeout(()=>{if(!c.recUp){c.recUp=true;if(c.want)micReady(c)}},1500)};
+const vcEnd=async c=>{const r=c.rec&&await Promise.race([c.rec,new Promise(k=>setTimeout(k,1500))]);if(!r){if(c.rec)c.rec.then(x=>x&&x.stop());return null}return r.stop()};
+function vcSolo(c){vcPhone=c.vw;let r=null;const fin=async()=>{if(!r)return;const f=await r.stop();if(micCur!==c)return;micCur=null;clearTimeout(micTo);if(vcMatch(c.vw,f)){vcPhone='';c.done(c.vw,[c.vw],{f,own:true})}else c.done('',[],{f})};c.solo=fin;
+ vcRec({auto:fin}).then(x=>{r=x;if(micCur!==c){x.stop();return}micReady(c)}).catch(()=>{if(micCur===c){micCur=null;c.done('',[],{})}})}
+
 // Anlaşılmayan söyleyiş hemen yanlış sayılmaz: toplam 3 deneme hakkı vardır
 // Kelime kartı (fc) ve cümle (sn) aynı anda mikrofonlu olabilir; öğeler ve deneme sayısı bölüme göre ayrı tutulur
-const inR=(root,id)=>$(root).querySelector('#'+id),micS={fc:{n:0,h:[]},sn:{n:0,h:[]}};const micNew=root=>{micS[root]={n:0,h:[]}};
-const micKill=()=>{if(micCur){micCur=null;try{dicN?dicN.stop().catch(()=>{}):micRec&&micRec.abort()}catch(e){}}};
+const inR=(root,id)=>$(root).querySelector('#'+id),micS={fc:{n:0,h:[]},sn:{n:0,h:[]}};const micNew=root=>{micS[root]={n:0,h:[],f:[]}};
+const micKill=()=>{if(micCur){const c=micCur;micCur=null;if(c.rec)vcEnd(c);if(c.solo)c.solo();try{dicN?dicN.stop().catch(()=>{}):micRec&&micRec.abort()}catch(e){}}};
 // Program yanlış duyduysa son sözü kullanıcı söyler; onaylanan yanlış duyuşlar hatırlanır ve bir daha doğru sayılır
-function micAsk(root,tg,yes,no){const micHrd=micS[root].h;micKill();const w=inR(root,'micb').closest('.micw');
+function micAsk(root,tg,yes,no){const micHrd=micS[root].h,micF=(micS[root].f||[]).slice(-1)[0];micKill();const w=inR(root,'micb').closest('.micw');
  w.outerHTML=`<div class="fb" id="mask" style="margin-top:16px"><div>Doğrusu: <b>${esc(tg)}</b> <button class="say" data-say="${esc(tg)}" aria-label="Dinle">${SAY}</button></div><div class="meta" style="margin-top:6px">Ben "${esc(micHrd.join('", "'))}" diye duydum. Sen doğrusunu mu söylemiştin?</div><div class="acts" style="margin-top:12px"><button class="btn g" type="button" id="mky">Evet, doğru söyledim</button><button class="btn" type="button" id="mkn">Hayır, bilemedim</button></div></div>`;
  const h=micHrd.slice();say(tg);
- inR(root,'mky').onclick=()=>{const k=enN(tg),m=st.mh||(st.mh={});m[k]=[...new Set([...(m[k]||[]),...h.map(enN).filter(Boolean)])].slice(-12);save();inR(root,'mask').remove();yes()};
+ inR(root,'mky').onclick=()=>{const k=enN(tg),m=st.mh||(st.mh={});m[k]=[...new Set([...(m[k]||[]),...h.map(enN).filter(Boolean)])].slice(-12);save();if(micF)vcAdd(tg,micF,0);inR(root,'mask').remove();yes()};
  inR(root,'mkn').onclick=()=>{inR(root,'mask').remove();no(h[h.length-1]||'Bilmiyorum')}}
 function micAgain(root,h,giveUp,ask){const M=micS[root];M.n++;if(h)M.h.push(h);if(M.n>=3){if(ask){ask();return true}return false}const s=inR(root,'mics');s.textContent=`"${h}" diye duydum. Yanlış duymuş olabilirim; mikrofona dokunup tekrar söyle. (${M.n+1}. deneme, 3 hakkın var)`;
  if(!inR(root,'mgive')){const g=document.createElement('button');g.type='button';g.className='btn mute';g.id='mgive';g.textContent='Bilmiyorum, cevabı göster';g.onclick=()=>{micKill();giveUp()};inR(root,'mute').before(g);
@@ -1026,14 +1084,14 @@ function spkHtml(target,heard,s){const miss=s.res.filter(x=>!x.ok).map(x=>x.w.re
  <div class="acts"><button class="btn" type="button" data-slow="${esc(target)}">🐢 Yavaş dinle</button><button class="btn" type="button" id="spkre">🎤 Tekrar söyle</button></div><p class="note" style="margin:4px 0 0">Puan, söylediklerinin konuşma tanıma tarafından ne kadar doğru anlaşıldığına göre hesaplanır.</p>`}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-slow]');if(b){if(ttsN)ttsN.speak(b.dataset.slow,{language:'en-US',rate:.7}).catch(()=>sayLocal(b.dataset.slow,.7));else sayLocal(b.dataset.slow,.7)}});
 // Mikrofon düğmesini bağlar. onText(duyulan) sonucu işler; onMute "şu anda konuşamıyorum" sonrası normal soruya geçer
-function bindMic(root,onText,onMute){const b=inR(root,'micb'),s=inR(root,'mics'),h=inR(root,'heard');if(!b)return;
+function bindMic(root,onText,onMute,vw){const b=inR(root,'micb'),s=inR(root,'mics'),h=inR(root,'heard');if(!b)return;
  b.onclick=()=>{if(micCur){micStop();return}
   b.classList.add('on');b.setAttribute('aria-label','Konuşmayı bitir');s.textContent='Mikrofon açılıyor, bekle…';h.textContent='';
-  micStart({ready:()=>{s.textContent='🟢 Şimdi söyle'},part:t=>{h.textContent=t},done:(t,al)=>{b.classList.remove('on');b.setAttribute('aria-label','Konuşmaya başla');if(!t){s.textContent='Sesini duyamadım. Mikrofona dokunup tekrar dene.';return}s.textContent='Mikrofona dokun ve konuş';onText(t,al)},
+  micStart({vw,ready:()=>{s.textContent='🟢 Şimdi söyle'},part:t=>{h.textContent=t},done:(t,al,v)=>{b.classList.remove('on');b.setAttribute('aria-label','Konuşmaya başla');if(!t){s.textContent='Sesini duyamadım. Mikrofona dokunup tekrar dene.';return}s.textContent='Mikrofona dokun ve konuş';onText(t,al,v)},
    err:c=>{b.classList.remove('on');const edge=/Edg\//.test(navigator.userAgent);
     s.textContent=micDenied?'Mikrofon izni verilmedi. Konuşmalı sorular kapatıldı, yazarak devam edebilirsin.':c==='no-service'?(edge?'Microsoft Edge bu pencerede konuşma tanımayı çalıştıramıyor. Bilgisayarına Google Chrome kurarsan program onunla açılır ve mikrofonlu sorular çalışır. Şimdilik konuşmalı sorular kapatıldı.':'Bu tarayıcıda konuşma tanıma çalışmıyor. Konuşmalı sorular kapatıldı, yazarak devam edebilirsin.'):c==='network'?'Konuşma tanıma için internet bağlantısı gerekiyor. Bağlantını kontrol edip tekrar dene.':c==='audio-capture'?'Mikrofon bulunamadı. Mikrofonun takılı ve Windows ses ayarlarında açık olduğundan emin ol.':c==='no-speech'?'Sesini duyamadım. Mikrofona dokunup tekrar dene.':'Mikrofon şu an kullanılamıyor. Tekrar dene ya da "Şu anda konuşamıyorum"a bas.';
     if(micDenied||srBroken)setTimeout(onMute,c==='no-service'?6000:2500)}})};
- inR(root,'mute').onclick=()=>{if(micCur){micCur=null;try{dicN?dicN.stop().catch(()=>{}):micRec&&micRec.abort()}catch(e){}}st.mute=Date.now()+600000;save();toast('10 dakika boyunca konuşarak cevap verilecek soru çıkmayacak.');onMute()}}
+ inR(root,'mute').onclick=()=>{micKill();st.mute=Date.now()+600000;save();toast('10 dakika boyunca konuşarak cevap verilecek soru çıkmayacak.');onMute()}}
 function muteBar(){if(!muted()||!(dicN||SR))return'';const m=Math.ceil((st.mute-Date.now())/60000);return `<div class="mbar">🔇 Konuşmalı sorular ${m} dakika daha kapalı. <button type="button" data-unmute="1">Şimdi aç</button></div>`}
 document.addEventListener('click',e=>{if(e.target.closest('[data-unmute]')){st.mute=0;save();e.target.closest('.mbar').remove();toast('Konuşmalı sorular yeniden açıldı; sonraki sorulardan itibaren karşına çıkacak.')}});
 
@@ -1071,7 +1129,8 @@ function drawSpeak(){const[en,tr,lv,ex]=cur,b=st.box[en]||0,say=curDir==='tr';
   gain(s.sc>=80?5:2);dsInc('c');
   $('cfb').innerHTML=`<div class="fb"><b class="${s.sc>=80?'ok':'no'}">${s.sc>=80?'Çok güzel okudun! +5 XP':s.sc>=50?'Fena değil, biraz daha pratik yapalım. +2 XP':'Bu cümleyi birlikte tekrar deneyelim. +2 XP'}</b><div id="spkr">${spkHtml(ex,t,s)}</div></div><div class="acts"><button class="btn p" id="cnext">Sonraki kelime</button></div>`;
   $('cnext').onclick=nextCard;reBind('fc',ex)};
- bindMic('fc',(t,al)=>{const s=speakScore(say?en:ex,t,al);t=s.sc?s.h:t;if(s.sc<(say?100:50)&&micAgain('fc',t,()=>{if(say){inR('fc','micb').closest('.micw').remove();finishWord(false,'Bilmiyorum')}else nextCard()},say?()=>micAsk('fc',en,()=>finishWord(true,en),h=>finishWord(false,h)):null))return;end(t,s)},()=>{curSpk=false;drawCard()})}
+ bindMic('fc',(t,al,v)=>{const s=speakScore(say?en:ex,t,al);if(say&&v&&v.f){if(s.sc===100){if(!v.own)vcAdd(en,v.f,0)}else micS.fc.f.push(v.f)}t=s.sc?s.h:t;if(s.sc<(say?100:50)&&micAgain('fc',t,()=>{if(say){inR('fc','micb').closest('.micw').remove();finishWord(false,'Bilmiyorum')}else nextCard()},say?()=>micAsk('fc',en,()=>finishWord(true,en),h=>finishWord(false,h)):null))return;end(t,s)},()=>{curSpk=false;drawCard()},say?en:null);
+ if(say&&vcOK()&&!vcHas(en))inR('fc','mute').insertAdjacentHTML('afterend','<button class="btn mute" type="button" data-go="ses">🎙️ Sesimi tanıt</button>')}
 // Sonuçtan sonra "Tekrar söyle": yalnızca pratik, puanı ve ipuçlarını yeniler
 function reBind(root,tg){const r=inR(root,'spkre');if(!r)return;r.onclick=()=>{if(micCur){micStop();return}r.textContent='Mikrofon açılıyor, bekle…';
  micStart({ready:()=>{r.textContent='🟢 Şimdi söyle'},part:t=>{r.textContent='⏹ '+(t||'Dinliyorum…')},done:(t,al)=>{if(!t){r.textContent='🎤 Duyamadım, tekrar söyle';return}const s=speakScore(tg,t,al);t=s.h;prRec(s.res);inR(root,'spkr').innerHTML=spkHtml(tg,t,s);reBind(root,tg)},
@@ -1945,8 +2004,31 @@ $('gyb').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 addEventListener('pagehide',()=>{gFlush();gSave()});
 
 // Sekmeler
-const T=['cards','testler','ozel','quiz','gram','sent','verb','dia','ceviri','gunluk','prof'];
-function show(t){if(!T.includes(t))t='cards';if(t==='gunluk')drawGy();T.forEach(x=>$('p-'+x).classList.toggle('hide',x!==t));$('tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));if(t==='ozel')drawOzel();if(t==='dia')drawDiaTab();if(t==='testler'&&!run)drawTests()}
+const T=['cards','testler','ozel','quiz','gram','sent','ses','verb','dia','ceviri','gunluk','prof'];
+// "Şunları tekrarla": kelimeyi dinle, iki kez söyle, ses izi kaydedilsin
+let vcW=null,vcR=null,vcTok=0,vcSkip=new Set();
+const vcLeave=()=>{vcTok++;if(vcR){vcR.stop();vcR=null}};
+// Önce yanlış duyulan ve telaffuzu zayıf kelimeler, sonra bu seviyenin kelimeleri
+function vcNext(){const f=v=>!v[0].includes(' ')&&(VO[enN(v[0])]||[]).filter(x=>x[1]).length<2&&!vcSkip.has(v[0]);const A=ALL.filter(f),bad=A.filter(v=>(st.mh||{})[enN(v[0])]||prWeak(v[0]));return bad[0]||pool(stg().L).find(f)||A[0]||null}
+function vcList(){const k=Object.keys(VO).filter(w=>VO[w].length).sort();$('vcn').textContent=k.length?k.length+' kelime kayıtlı':'Henüz kayıt yok';
+ $('vcl').innerHTML=k.length?`<h3>Kayıtlı kelimelerin</h3><div class="lv" style="margin:10px 0">${k.map(w=>`<button class="chip" type="button" data-vcdel="${esc(w)}" aria-label="${esc(w)} kaydını sil">${esc(w)} ✕</button>`).join('')}</div><div class="acts"><button class="btn" type="button" id="vcall">Bütün ses kayıtlarımı sil</button></div>`:'';
+ $('vcl').querySelectorAll('[data-vcdel]').forEach(b=>b.onclick=()=>{delete VO[b.dataset.vcdel];vcSave();vcList()});
+ if($('vcall'))$('vcall').onclick=e=>{const b=e.target;if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Emin misin? Silmek için tekrar bas';return}VO={};vcSave();drawVc()}}
+function drawVc(w){vcLeave();vcList();if(!vcOK()){$('vc').innerHTML='<p class="ex">Bu pencerede ses kaydı yapılamıyor. Sesini tanıtmak için programın internet sitesini ya da bilgisayara kurulu programı Chrome ile aç.</p>';return}
+ vcW=w||vcNext();if(!vcW){$('vc').innerHTML='<p class="ex">Bütün kelimeleri kaydettin. Harika!</p>';return}const[en,tr]=vcW,tok=vcTok;
+ $('vc').innerHTML=`<div class="pop"><div class="big"><span class="mark">${esc(en)}</span> <button class="say" data-say="${esc(en)}" aria-label="Dinle">${SAY}</button></div><p class="meta">${esc(tr)}</p><div class="micw"><button class="mic" type="button" id="vcb" aria-label="Kaydı başlat">${MIC}</button><div class="mics" id="vcs" aria-live="polite">Önce dinle, sonra mikrofona dokun ve kelimeyi söyle</div><button class="btn mute" type="button" id="vck">Bu kelimeyi geç</button></div></div>`;
+ const s=$('vcs'),b=$('vcb'),got=[];const off=t=>{b.classList.remove('on');s.textContent=t;vcR=null};
+ $('vck').onclick=()=>{vcSkip.add(en);drawVc()};
+ const go=async()=>{b.classList.add('on');s.textContent='Mikrofon açılıyor, bekle…';let r;
+  const fin=async()=>{if(!r)return;const f=await r.stop();vcR=null;if(tok!==vcTok)return;if(!f)return off('Sesini duyamadım. Mikrofona dokunup biraz daha yüksek sesle söyle.');
+   if(got.length&&acDist(got[0],f)>62){got.length=0;return off('İki söyleyişin birbirine benzemedi. Kelimeyi dinle ve baştan iki kez söyle.')}
+   got.push(f);if(got.length<2){b.classList.remove('on');s.textContent='✓ Güzel. Aynı kelimeyi bir kez daha söyleyeceksin…';setTimeout(()=>{if(tok===vcTok)go()},700);return}
+   VO[enN(en)]=(VO[enN(en)]||[]).filter(x=>!x[1]).slice(-2);if(!got.map(x=>vcAdd(en,x,1)).every(Boolean))return off('Kayıt saklanamadı: tarayıcının depolama alanı dolu ya da kapalı.');
+   off('✓ "'+en+'" kaydedildi. Sıradaki kelime geliyor…');vcList();setTimeout(()=>{if(tok===vcTok){drawVc();if(vcW)say(vcW[0])}},1100)};
+  try{r=await vcRec({auto:fin})}catch(e){if(tok===vcTok)off(e&&e.name==='NotAllowedError'?'Mikrofon izni verilmedi. Tarayıcının adres çubuğundan mikrofona izin ver ve tekrar dene.':'Mikrofon açılamadı. Takılı olduğundan emin olup tekrar dene.');return}
+  if(tok!==vcTok){r.stop();return}vcR=r;r.fin=fin;s.textContent='🟢 Şimdi söyle: '+en+' ('+(got.length+1)+'/2)'};
+ b.onclick=()=>{if(vcR){vcR.fin();return}if(b.classList.contains('on'))return;sayN++;try{speechSynthesis.cancel()}catch(e){}go()}}
+function show(t){if(!T.includes(t))t='cards';if(t==='gunluk')drawGy();T.forEach(x=>$('p-'+x).classList.toggle('hide',x!==t));$('tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));if(t==='ses')drawVc();else vcLeave();if(t==='ozel')drawOzel();if(t==='dia')drawDiaTab();if(t==='testler'&&!run)drawTests()}
 $('tabs').onclick=e=>{const b=e.target.closest('[data-t]');if(b){location.hash=b.dataset.t;show(b.dataset.t)}};
 addEventListener('hashchange',()=>show(location.hash.slice(1)));
 
