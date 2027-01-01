@@ -294,6 +294,7 @@ h3{font-size:19px;margin:32px 0 4px}
 @media(max-width:700px){.scene{opacity:.3}}
 @media(max-width:600px){.cover{padding-top:20px}.st div{font-size:22px}.ring{width:80px;height:80px}.opts{grid-template-columns:minmax(0,1fr)}.pgrid,.fm{grid-template-columns:minmax(0,1fr)}.idc{position:static}.boxes{grid-template-columns:repeat(3,minmax(0,1fr))}.vin{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:8px 8px}.card{min-height:300px}}
 #fc .pop{cursor:pointer}#fc .pic.ok,#fc .opt.ok{border-color:var(--ok)}#fc .pic.no,#fc .opt.no{border-color:var(--red)}
+.opt.sel,.pic.sel{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 16%,var(--paper));box-shadow:0 0 0 1.5px var(--blue)}.ansb{margin-top:16px}.ansb .btn{min-width:150px}.ansb .btn:disabled{opacity:.45;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -327,7 +328,7 @@ h3{font-size:19px;margin:32px 0 4px}
   <div class="lv" id="cm" role="group" aria-label="Cevaplama yöntemi" style="margin-bottom:14px"><button class="chip" data-m="pic">Görsel seç</button><button class="chip" data-m="choice">Kelime seç</button><button class="chip" data-m="write">Türkçesini yaz</button><button class="chip" data-m="classic">Klasik kart</button></div>
   <div class="card" id="fc"></div>
   <div class="boxes" id="boxes"></div>
-  <p class="note">Kutu sistemi: doğru bildiğin kelime bir üst kutuya geçer, bilemediğin ilk kutuya döner. 3. kutuya ulaşan kelime öğrenilmiş sayılır. Kısayollar: 1–4 tuşları şık seçer, klasik kartta Boşluk tuşu kartı çevirir. Karta ya da kutucuklara dokununca İngilizce kelime sesli okunur; cevaptan sonra dört kutucuğu da tek tek dinleyebilirsin.</p>
+  <p class="note">Kutu sistemi: doğru bildiğin kelime bir üst kutuya geçer, bilemediğin ilk kutuya döner. 3. kutuya ulaşan kelime öğrenilmiş sayılır. Kısayollar: 1–4 tuşları şık seçer, Enter yanıtlar, klasik kartta Boşluk tuşu kartı çevirir. Karta ya da kutucuklara dokununca İngilizce kelime sesli okunur; cevaptan sonra dört kutucuğu da tek tek dinleyebilirsin.</p>
  </section>
  <section id="p-testler" class="hide">
   <div id="tl">
@@ -989,6 +990,21 @@ function bindMic(onText,onMute){const b=$('micb'),s=$('mics'),h=$('heard');if(!b
 function muteBar(){if(!muted()||!(dicN||SR))return'';const m=Math.ceil((st.mute-Date.now())/60000);return `<div class="mbar">🔇 Konuşmalı sorular ${m} dakika daha kapalı. <button type="button" data-unmute="1">Şimdi aç</button></div>`}
 document.addEventListener('click',e=>{if(e.target.closest('[data-unmute]')){st.mute=0;save();e.target.closest('.mbar').remove();toast('Konuşmalı sorular yeniden açıldı; sonraki sorulardan itibaren karşına çıkacak.')}});
 
+// Şıklı sorular: dokunmak yalnızca seçer, cevap "Yanıtla" düğmesiyle verilir. Seçim değiştirilebilir
+const ANS='<div class="acts ansb"><button class="btn p" type="button" data-ans disabled>Yanıtla</button></div>';
+let ansGo=false;
+document.addEventListener('click',e=>{if(ansGo||!e.target.closest)return;
+ const go=e.target.closest('[data-ans]');
+ if(go){e.stopPropagation();const bar=go.closest('.ansb'),sel=bar.previousElementSibling.querySelector('.sel');if(!sel)return;
+  sel.classList.remove('sel');sel.removeAttribute('aria-pressed');ansGo=true;try{sel.click()}finally{ansGo=false}bar.remove();return}
+ const b=e.target.closest('.opt,.pic,[data-gi]');if(!b||b.disabled||b.dataset.done)return;
+ const box=b.parentElement,bar=box.nextElementSibling;if(!bar||!bar.classList.contains('ansb'))return;
+ e.stopPropagation();box.querySelectorAll('.sel').forEach(x=>{x.classList.remove('sel');x.removeAttribute('aria-pressed')});
+ b.classList.add('sel');b.setAttribute('aria-pressed','true');const a=bar.querySelector('[data-ans]');a.disabled=false;
+ // Şıklar İngilizceyse dinletilir; Türkçe şıkta İngilizcesini okumak cevabı söylerdi
+ if(box.closest('#fc')&&TRQ())say((b.querySelector('.pl')||b.firstChild).textContent);
+ if(e.detail===0)a.focus({preventScroll:true})},true);
+
 // Kartlar
 let cur=null,flip=false,curWeak=false,curSpk=false;
 const WK='<span class="wk">Zayıf noktan</span>';
@@ -1028,12 +1044,12 @@ function finishWord(ok,pick,extra){dsInc('c');const[en,tr,,ex]=cur,b=st.box[en]|
  $('cnext').onclick=()=>{nextCard();const w=$('wans');if(w)w.focus()};$('cnext').focus()}
 function drawPic(){const opts=shuf([cur,...distract(cur,3,true)]);
  const t=TRQ();
- $('fc').innerHTML=`<div class="pop">${head()}<p class="meta">${t?'Bu kelimenin İngilizcesi hangisi? Doğru resme ve kelimeye dokun.':'Bu kelime hangi görsel? Doğru resme dokun.'}</p><div class="pics">${opts.map((o,i)=>`<button class="pic" data-i="${i}"><span class="em">${PICM[o[0]]}</span><span class="pl">${t?esc(o[0]):''}</span></button>`).join('')}</div><div id="cfb"></div></div>`;
+ $('fc').innerHTML=`<div class="pop">${head()}<p class="meta">${t?'Bu kelimenin İngilizcesi hangisi? Doğru resmi seç, sonra Yanıtla\'ya bas.':'Bu kelime hangi görsel? Doğru resmi seç, sonra Yanıtla\'ya bas.'}</p><div class="pics">${opts.map((o,i)=>`<button class="pic" data-i="${i}"><span class="em">${PICM[o[0]]}</span><span class="pl">${t?esc(o[0]):''}</span></button>`).join('')}</div>${ANS}<div id="cfb"></div></div>`;
  $('fc').querySelector('.pics').onclick=e=>{const b=e.target.closest('.pic');if(!b)return;const o=opts[+b.dataset.i],ok=o===cur;say(o[0]);if(b.dataset.done)return;
   $('fc').querySelectorAll('.pic').forEach((x,j)=>{x.dataset.done='1';x.setAttribute('aria-label',opts[j][0]+', '+opts[j][1]+'. Dinle');x.querySelector('.pl').textContent=opts[j][0]+' · '+opts[j][1];if(opts[j]===cur)x.classList.add('ok');else if(x===b)x.classList.add('no')});
   finishWord(ok,o[1],ok?'':'Seçtiğin resim: '+esc(o[0])+'. ')}}
 function drawChoice(){const opts=shuf([cur,...distract(cur,3,false)]),t=TRQ(),A=t?0:1,B=t?1:0;
- $('fc').innerHTML=`<div class="pop">${head()}<p class="meta">${t?'Bu kelimenin İngilizcesi hangisi?':'Bu kelimenin Türkçesi hangisi?'}</p><div class="opts">${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o[A])}<small></small></button>`).join('')}</div><div id="cfb"></div></div>`;
+ $('fc').innerHTML=`<div class="pop">${head()}<p class="meta">${t?'Bu kelimenin İngilizcesi hangisi?':'Bu kelimenin Türkçesi hangisi?'}</p><div class="opts">${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o[A])}<small></small></button>`).join('')}</div>${ANS}<div id="cfb"></div></div>`;
  $('fc').querySelector('.opts').onclick=e=>{const b=e.target.closest('.opt');if(!b)return;const o=opts[+b.dataset.i],ok=o===cur;say(o[0]);if(b.dataset.done)return;
   $('fc').querySelectorAll('.opt').forEach((x,j)=>{x.dataset.done='1';x.querySelector('small').textContent=opts[j][B];if(opts[j]===cur)x.classList.add('ok');else if(x===b)x.classList.add('no')});
   finishWord(ok,o[A])}}
@@ -1074,7 +1090,7 @@ function quiz(){const p=pool(st.lvQ),wk=p.filter(v=>weakness('w:'+v[0])>0),qWeak
  $('qz').innerHTML=`<div class="pop"><div class="meta"><span>Soru ${q.n+1}</span><span>Doğru: ${q.ok}/${q.n}</span>${qWeak?WK:''}</div><div class="prog"><i style="width:${q.n?q.ok/q.n*100:0}%"></i></div>
  <p class="meta" style="margin-top:16px">${dir?'Bu kelimenin Türkçesi nedir?':'Bu kelimenin İngilizcesi nedir?'}</p>
  <div class="big">${dir?`<span class="mark">${esc(w[0])}</span> <button class="say" data-say="${esc(w[0])}" aria-label="Dinle">${SAY}</button>`:esc(w[1])}</div>
- <div class="opts">${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(dir?o[1]:o[0])}</button>`).join('')}</div><div id="qfb"></div></div>`;
+ <div class="opts">${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(dir?o[1]:o[0])}</button>`).join('')}</div>${ANS}<div id="qfb"></div></div>`;
  $('qz').querySelector('.opts').onclick=e=>{const b=e.target.closest('.opt');if(!b)return;const pickd=opts[+b.dataset.i],good=pickd===w;q.n++;if(good){q.ok++;gain(10)}rec('w:'+w[0],wTopic(w),good,dir?pickd[1]:pickd[0]);
   $('qz').querySelectorAll('.opt').forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.classList.add('ok');else if(x===b)x.classList.add('no')});
   $('qfb').innerHTML=`<div class="fb"><b class="${good?'ok':'no'}">${good?'Doğru! +10 XP':'Yanlış.'}</b> ${esc(w[0])} = ${esc(w[1])}. <i>${esc(w[3])}</i></div><div class="acts"><button class="btn p" id="qn">Sonraki soru</button></div>`;$('qn').onclick=quiz;$('qn').focus()}}
@@ -1087,7 +1103,7 @@ function gram(){const ft=gFoc(),dg=G.map((_,i)=>i).filter(i=>ft.includes(GTOP[i]
  $('gsc').textContent=`Doğru: ${st.g[0]} / ${st.g[1]}`;
  $('gr').innerHTML=`<div class="pop"><div class="meta"><span class="tag">${GLV[gCur]}</span><span class="tag">${GTOP[gCur]}</span>${gDy?'<span class="tag">📓 Günlüğündeki hatalarından</span>':gWeak?WK:''}</div>
  <p class="big" style="font-size:clamp(24px,4.5vw,36px)">${esc(s).replace('___','<span class="mark" id="gap">&nbsp;_____&nbsp;</span>')}</p>
- <div class="opts">${opts.map((x,i)=>`<button class="opt" data-i="${i}">${esc(x.t)}</button>`).join('')}</div><div id="gfb"></div></div>`;
+ <div class="opts">${opts.map((x,i)=>`<button class="opt" data-i="${i}">${esc(x.t)}</button>`).join('')}</div>${ANS}<div id="gfb"></div></div>`;
  $('gr').querySelector('.opts').onclick=e=>{const b=e.target.closest('.opt');if(!b)return;const x=opts[+b.dataset.i];dsInc('g');st.g[1]++;if(x.ok&&gDy&&st.dyf&&st.dyf.t[GTOP[gCur]]>0)st.dyf.t[GTOP[gCur]]--;if(x.ok){st.g[0]++;gain(10)}else save();rec('g:'+gCur,GTOP[gCur],x.ok,x.t);
   const right=opts.find(y=>y.ok).t;$('gap').textContent=' '+right+' ';
   $('gr').querySelectorAll('.opt').forEach((y,i)=>{y.disabled=true;if(opts[i].ok)y.classList.add('ok');else if(y===b)y.classList.add('no')});
@@ -1209,7 +1225,7 @@ function startTest(type){run={type,qs:buildTest(type),i:0,ok:0,log:[]};drawRun()
 function drawRun(){const t=TT[run.type],q=run.qs[run.i];$('tl').classList.add('hide');$('tq').classList.remove('hide');
  $('tq').innerHTML=`<div class="pop"><div class="meta"><b style="color:var(--ink)">${t.n}</b><span>Soru ${run.i+1} / ${run.qs.length}</span><span>Doğru: ${run.ok}</span>${run.end?'<span>Kalan süre: <span class="ttm" id="ttm"></span></span>':''}<span class="tag">${esc(q.topic)}</span>${q.weak?WK:''}</div><div class="prog"><i style="width:${run.i/run.qs.length*100}%"></i></div>
  <p class="meta" style="margin-top:16px">${esc(q.p)}</p>${q.long?q.q:`<div class="big" style="font-size:clamp(24px,5vw,40px)">${q.q}</div>`}
- <div class="opts">${q.o.map((x,i)=>`<button class="opt" data-i="${i}">${esc(x)}</button>`).join('')}</div><div id="tfb"><div class="acts"><button class="btn" id="tquit">Testi bırak</button></div></div></div>`;
+ <div class="opts">${q.o.map((x,i)=>`<button class="opt" data-i="${i}">${esc(x)}</button>`).join('')}</div>${ANS}<div id="tfb"><div class="acts"><button class="btn" id="tquit">Testi bırak</button></div></div></div>`;
  if(run.end)tick();if(!run)return;
  $('tquit').onclick=()=>{clearInterval(xTm);run=null;drawTests()};
  $('tq').querySelector('.opts').onclick=e=>{const b=e.target.closest('.opt');if(!b||b.disabled)return;const i=+b.dataset.i,ok=i===q.a;if(ok){run.ok++;gain(5)}rec(q.id,q.topic,ok,q.o[i]);run.log.push({q,pick:q.o[i],ok});
@@ -1352,7 +1368,7 @@ function drawOzel(){const all=ozList('Hepsi'),tps=[...new Set(all.map(topicOf))]
  <div class="acts">${fq?'<button class="btn p" id="osin">Kendini sına</button>':'<button class="btn p" data-go="sent">Cümle kurmaya git</button>'}<button class="btn" id="onext">Sonraki kart</button></div></div>`;
  $('onext').onclick=()=>{ozI++;drawOzel()};
  if(fq)$('osin').onclick=()=>{const q=fq;
-  $('oc').innerHTML=`<div class="pop"><div class="meta"><span class="tag">${esc(topicOf(id))}</span><span>Kendini sına</span></div><p class="meta" style="margin-top:14px">${esc(q.p)}</p>${q.long?q.q:`<div class="big" style="font-size:clamp(24px,5vw,40px)">${q.q}</div>`}<div class="opts">${q.o.map((x,i)=>`<button class="opt" data-i="${i}">${esc(x)}</button>`).join('')}</div><div id="ofb"></div></div>`;
+  $('oc').innerHTML=`<div class="pop"><div class="meta"><span class="tag">${esc(topicOf(id))}</span><span>Kendini sına</span></div><p class="meta" style="margin-top:14px">${esc(q.p)}</p>${q.long?q.q:`<div class="big" style="font-size:clamp(24px,5vw,40px)">${q.q}</div>`}<div class="opts">${q.o.map((x,i)=>`<button class="opt" data-i="${i}">${esc(x)}</button>`).join('')}</div>${ANS}<div id="ofb"></div></div>`;
   $('oc').querySelector('.opts').onclick=e=>{const b=e.target.closest('.opt');if(!b||b.disabled)return;const i=+b.dataset.i,ok=i===q.a;if(ok)gain(5);rec(id,topicOf(id),ok,q.o[i]);
    $('oc').querySelectorAll('.opt').forEach((x,j)=>{x.disabled=true;if(j===q.a)x.classList.add('ok');else if(x===b)x.classList.add('no')});
    const gone=!ozList(ozF).includes(id);
@@ -1419,7 +1435,7 @@ function startPlace(){const qs={};PL.forEach(l=>{const ws=shuf(V.filter(v=>v[2]=
 function drawPlace(){const l=PL[pl.li],q=pl.qs[l][pl.i],done=pl.li*5+pl.i;
  $('pt').innerHTML=`<div class="pop"><div class="meta"><b style="color:var(--ink)">Seviye testi</b><span>Soru ${done+1} / 20</span><span class="tag">${l} soruları</span></div><div class="prog"><i style="width:${done/20*100}%"></i></div>
  <p class="meta" style="margin-top:16px">${esc(q.p)}</p>${q.long?q.q:`<div class="big" style="font-size:clamp(24px,5vw,40px)">${q.q}</div>`}
- <div class="opts">${q.o.map((x,i)=>`<button class="opt" data-pi="${i}">${esc(x)}</button>`).join('')}</div>
+ <div class="opts">${q.o.map((x,i)=>`<button class="opt" data-pi="${i}">${esc(x)}</button>`).join('')}</div>${ANS}
  <div class="acts"><button class="btn" data-pi="-1">Bilmiyorum</button><button class="btn" id="pquit">Testi bırak</button></div>
  <p class="note">Emin değilsen tahmin etme, "Bilmiyorum"a bas; sonuç daha doğru çıkar. Sorular gittikçe zorlaşır. Bir seviyede 5 sorudan 3'ünü bilemezsen test orada biter.</p></div>`}
 function placeAns(i){const l=PL[pl.li],q=pl.qs[l][pl.i],ok=i===q.a,s=pl.sc[l]||(pl.sc[l]=[0,0]);s[1]++;if(ok)s[0]++;pl.log.push({q,ok,pick:i<0?'Bilmiyorum':q.o[i]});pl.i++;
@@ -1659,7 +1675,7 @@ function buildGap(l){const sev=st.p.sev,R=rk(),bx=v=>st.box[v[0]]||0,line=l.en,w
 function gapHtml(done){const g=dp.gap;
  const sent=g.parts.map(p=>typeof p==='number'?(g.picks[p]!==undefined?`<span class="gapw ${done?(g.picks[p].toLowerCase()===g.blanks[p].ans.toLowerCase()?'ok':'no'):''}">${esc(g.picks[p])}</span>`:`<span class="gapw ${p===g.k?'cur':''}">&nbsp;</span>`):esc(p)).join('');
  const b=g.blanks[g.k];
- return `<div class="gs">${sent}</div>${b&&!done?`<div class="meta" style="margin-bottom:6px">${g.blanks.length>1?(g.k+1)+'. boşluk için ':''}doğru kelimeyi seç:</div><div class="gopts">${b.opts.map((o,i)=>`<button class="chip" data-gi="${i}">${esc(o)}</button>`).join('')}</div>${g.k>0?'<div class="acts"><button class="btn" id="gundo">Geri al</button></div>':''}`:''}`}
+ return `<div class="gs">${sent}</div>${b&&!done?`<div class="meta" style="margin-bottom:6px">${g.blanks.length>1?(g.k+1)+'. boşluk için ':''}doğru kelimeyi seç:</div><div class="gopts">${b.opts.map((o,i)=>`<button class="chip" data-gi="${i}">${esc(o)}</button>`).join('')}</div>${ANS}${g.k>0?'<div class="acts"><button class="btn" id="gundo">Geri al</button></div>':''}`:''}`}
 function bubble(l,me,chn,ug,cg){return `<div class="bub ${l.who==='user'?'me '+(ug||''):(cg||'')}"><div class="who">${esc(l.who==='user'?me:chn)}</div><div class="ben">${esc(l.en)} <button class="say" data-say="${esc(l.en)}" aria-label="Dinle">${SAY}</button></div>${l.tr?`<details><summary>Türkçesi</summary>${esc(l.tr)}</details>`:''}</div>`}
 function drawDia(){const d=dp.data,L=d.lines,c=d.meta||{},me=st.p.ad||'Sen',chn=c.char||'Karakter',m=st.dm||'gap',ug=userG(),cg=c.g||CHG[chn]||'';
  const upto=m==='read'?L.length:Math.min(L.length,dp.i+(dp.ans?1:0));
@@ -1668,7 +1684,7 @@ function drawDia(){const d=dp.data,L=d.lines,c=d.meta||{},me=st.p.ad||'Sen',chn=
   if(!dp.ans){h+=`<div class="task"><div class="meta">Sıra sende, ${esc(me)}. ${m==='gap'?'Şunu söylüyorsun; cümledeki boşluğu doldur:':'Şunu İngilizce söyle:'}</div><div class="tr" style="margin:6px 0 10px">${esc(l.tr)}</div>`;
    if(m==='gap'){if(!dp.gap)dp.gap=buildGap(l);h+=gapHtml(false)}
    else if(m==='choice'){if(!dp.opts){let w=l.wrong.slice(0,2);if(w.length<2)w=w.concat(shuf(L.filter(x=>x.who==='user'&&x!==l).map(x=>x.en)).slice(0,2-w.length));dp.opts=shuf([l.en,...w])}
-    h+=`<div class="opts">${dp.opts.map((o,i)=>`<button class="opt" data-di="${i}">${esc(o)}</button>`).join('')}</div>`}
+    h+=`<div class="opts">${dp.opts.map((o,i)=>`<button class="opt" data-di="${i}">${esc(o)}</button>`).join('')}</div>${ANS}`}
    else h+=`<form class="wrow" id="dwf"><input type="text" id="dwin" placeholder="İngilizce cümleni yaz…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="İngilizce cümlen"><button class="btn p" type="submit">Kontrol et</button><button class="btn" type="button" id="dwskip">Bilmiyorum</button></form>`;
    h+='</div>'}
   else{const a=dp.ans,last=!L.slice(dp.i+1).some(x=>x.who==='user');
@@ -1848,7 +1864,7 @@ function drawGq(){const box=$('gy'),g=userG();
  <p class="meta" style="margin-top:14px">Günlüğünde şöyle yazmıştın:</p><p class="ex" style="margin-top:0"><span class="gyx ${g}">${esc(x.o)}</span></p>
  <p class="meta">${Q.k==='gap'?'Cümlenin doğru hâlinde boşluğa ne gelmeli?':'Hangisi doğru yazılmış?'}</p>
  ${Q.k==='gap'?`<p class="big" style="font-size:clamp(22px,4vw,30px)">${esc(Q.pre)}<span class="mark" id="gqgap">&nbsp;_____&nbsp;</span>${esc(Q.post)}</p>`:''}
- <div class="opts">${Q.opts.map((o,i)=>`<button class="opt" data-gq="${i}">${esc(o.t)}</button>`).join('')}</div><div id="gqfb"></div></div></div>`}
+ <div class="opts">${Q.opts.map((o,i)=>`<button class="opt" data-gq="${i}">${esc(o.t)}</button>`).join('')}</div>${ANS}<div id="gqfb"></div></div></div>`}
 function gAnswer(i){const x=gData.x.find(y=>y.id===gQ.ids[gQ.i]),Q=gQ.a;if(!x||!Q||Q.done)return;Q.done=true;const o=Q.opts[i],good=o.ok;
  $('gy').querySelectorAll('[data-gq]').forEach((b,j)=>{b.disabled=true;if(Q.opts[j].ok)b.classList.add('ok');else if(j===i)b.classList.add('no')});if(Q.k==='gap')$('gqgap').textContent=' '+Q.right+' ';
  const t=st.t[x.tp]||(st.t[x.tp]=[0,0]);t[good?0:1]++;if(good){gQ.ok++;x.ok++;gain(10);if(x.ok>=2)gData.x=gData.x.filter(y=>y!==x)}else{x.ok=0;save()}
