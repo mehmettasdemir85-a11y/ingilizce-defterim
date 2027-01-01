@@ -362,7 +362,7 @@ h3{font-size:19px;margin:32px 0 4px}
   <div class="bar"><h2>Şunları tekrarla</h2><div class="meta" id="vcn"></div></div>
   <div class="card" id="vc"></div>
   <div id="vcl"></div>
-  <p class="note">Her kelimeyi önce dinle, sonra iki kez söyle. Program sesinin izini saklar ve konuşarak cevapladığın kelime kartlarında söyleyişini bu kayıtlarla da karşılaştırır. Kelimeyi doğru söylemeye özen göster: yanlış kaydedilen söyleyiş sonra doğru sayılabilir. Kayıtlar yalnızca bu cihazda, bu tarayıcıda durur; sesin kendisi saklanmaz.</p>
+  <p class="note">Her kelimeyi önce dinle, sonra iki kez söyle; söyleyişlerin çok farklıysa program bir kez daha ister. Program sesinin izini saklar ve konuşarak cevapladığın kelime kartlarında söyleyişini bu kayıtlarla da karşılaştırır. Kelimeyi doğru söylemeye özen göster: yanlış kaydedilen söyleyiş sonra doğru sayılabilir. Kayıtlar yalnızca bu cihazda, bu tarayıcıda durur; sesin kendisi saklanmaz.</p>
  </section>
  <section id="p-verb" class="hide">
   <div class="bar"><h2>Düzensiz fiiller</h2></div>
@@ -1026,7 +1026,7 @@ function acFeat(pcm){const H=160,W=400,nf=Math.floor((pcm.length-W)/H);if(nf<12)
  const n=Math.floor(C.length/2),o=new Int8Array(n*AC_N);for(let k=0;k<AC_N;k++){let mu=0;for(const r of C)mu+=r[k];mu/=C.length;for(let i=0;i<n;i++)o[i*AC_N+k]=Math.max(-127,Math.min(127,Math.round(((C[2*i][k]+C[2*i+1][k])/2-mu)*6)))}
  return o}
 // İki ses izi arasındaki uzaklık (zaman esnetmeli karşılaştırma); küçük = benzer
-function acDist(A,B){const n=A.length/AC_N,m=B.length/AC_N;if(n/m>2.3||m/n>2.3)return 1e9;const d=(X,N,i)=>{const r=[],p=Math.max(0,i-1)*AC_N,q=Math.min(N-1,i+1)*AC_N;for(let k=0;k<AC_N;k++)r.push(X[i*AC_N+k],(X[q+k]-X[p+k])*.8);return r};
+function acDist(A,B){const n=A.length/AC_N,m=B.length/AC_N;if(n/m>3||m/n>3)return 1e9;const d=(X,N,i)=>{const r=[],p=Math.max(0,i-1)*AC_N,q=Math.min(N-1,i+1)*AC_N;for(let k=0;k<AC_N;k++)r.push(X[i*AC_N+k],(X[q+k]-X[p+k])*.8);return r};
  const a=[],b=[];for(let i=0;i<n;i++)a.push(d(A,n,i));for(let j=0;j<m;j++)b.push(d(B,m,j));let p=new Float64Array(m+1).fill(1e9);p[0]=0;const bw=Math.max(8,Math.abs(n-m)+6);
  for(let i=1;i<=n;i++){const q=new Float64Array(m+1).fill(1e9),c0=i*m/n;for(let j=Math.max(1,Math.floor(c0-bw));j<=Math.min(m,Math.ceil(c0+bw));j++){let s=0;const x=a[i-1],y=b[j-1];for(let k=0;k<x.length;k++){const t=x[k]-y[k];s+=t*t}s=Math.sqrt(s);q[j]=Math.min(p[j-1]+2*s,p[j]+s,q[j-1]+s)}p=q}
  return p[m]/(n+m)}
@@ -1040,11 +1040,13 @@ let vcNo=false;const vcOK=()=>!dicN&&!vcNo&&!!(navigator.mediaDevices&&navigator
 const vcMob=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 // own=1: kullanıcının özellikle yaptığı kayıt; own=0: doğru bilinen cevaptan kendiliğinden öğrenilen
 function vcAdd(w,f,own){w=enN(w);if(!f||!w)return false;const a=VO[w]||(VO[w]=[]);a.push([vcB(f),own?1:0]);while(a.length>5){const i=a.findIndex(x=>!x[1]);a.splice(i<0?0:i,1)}return vcSave()}
-// Söyleyiş bu kelimenin kayıtlarına yeterince yakın ve başka bir kelimenin kaydına daha yakın değilse eşleşir
-function vcMatch(w,f){w=enN(w);const own=vcOf(w);if(!f||!own.length)return false;const d=Math.min(...own.map(x=>acDist(f,x)));if(d>58)return false;
- let o=1e9,n=0;for(const k in VO)if(k!==w&&!HOMO.some(g=>g.includes(k)&&g.includes(w))){n++;for(const x of vcOf(k))o=Math.min(o,acDist(f,x))}
- let th=46;if(own.length>1){const q=[];own.forEach((x,i)=>own.forEach((y,j)=>{if(i<j)q.push(acDist(x,y))}));q.sort((a,b)=>a-b);th=Math.max(42,Math.min(50,q[q.length>>1]*1.25))}
- return d<o&&(d<=th||(n>=8&&d<o*.8))}
+// Tolerans kişiye göre: kullanıcının kendi iki söyleyişi ne kadar farklıysa sınır o kadar genişler.
+// Asıl ölçüt, söyleyişin bu kelimeye kayıtlı diğer bütün kelimelerden daha yakın olmasıdır; kayıt azken sınır daha dardır
+function vcMatch(w,f){w=enN(w);const own=vcOf(w);if(!f||!own.length)return false;const d=Math.min(...own.map(x=>acDist(f,x)));if(d>88)return false;
+ let o=1e9,n=0;for(const k in VO)if(k!==w&&VO[k].length&&!HOMO.some(g=>g.includes(k)&&g.includes(w))){n++;for(const x of vcOf(k))o=Math.min(o,acDist(f,x))}
+ const q=[];for(const k in VO){const a=vcOf(k);if(a.length>1)q.push(acDist(a[0],a[1]))}q.sort((a,b)=>a-b);const me=q.length?q[q.length>>1]:40,my=own.length>1?acDist(own[0],own[1]):me;
+ const r=Math.max(me,Math.min(my,me*1.4)),th=n>=8?Math.max(62,Math.min(88,r*1.3)):Math.max(52,Math.min(74,r*1.15));
+ return d<=th&&d<o*(d<=46?1:.95)}
 // Mikrofon kaydı: stop() ses izini verir. auto: konuşma bitince kendiliğinden durur
 async function vcRec(o={}){const md=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}});
  const X=new (window.AudioContext||window.webkitAudioContext)();try{await X.resume()}catch(e){}const sr=X.sampleRate,q=X.createMediaStreamSource(md),p=X.createScriptProcessor(2048,1,1),B=[];let end=null,nf=1,sp=0,si=0,t=0;
@@ -2006,7 +2008,7 @@ addEventListener('pagehide',()=>{gFlush();gSave()});
 // Sekmeler
 const T=['cards','testler','ozel','quiz','gram','sent','ses','verb','dia','ceviri','gunluk','prof'];
 // "Şunları tekrarla": kelimeyi dinle, iki kez söyle, ses izi kaydedilsin
-let vcW=null,vcR=null,vcTok=0,vcSkip=new Set();
+const VCT=85;let vcW=null,vcR=null,vcTok=0,vcSkip=new Set();
 const vcLeave=()=>{vcTok++;if(vcR){vcR.stop();vcR=null}};
 // Önce yanlış duyulan ve telaffuzu zayıf kelimeler, sonra bu seviyenin kelimeleri
 function vcNext(){const f=v=>!v[0].includes(' ')&&(VO[enN(v[0])]||[]).filter(x=>x[1]).length<2&&!vcSkip.has(v[0]);const A=ALL.filter(f),bad=A.filter(v=>(st.mh||{})[enN(v[0])]||prWeak(v[0]));return bad[0]||pool(stg().L).find(f)||A[0]||null}
@@ -2021,12 +2023,15 @@ function drawVc(w){vcLeave();vcList();if(!vcOK()){$('vc').innerHTML='<p class="e
  $('vck').onclick=()=>{vcSkip.add(en);drawVc()};
  const go=async()=>{b.classList.add('on');s.textContent='Mikrofon açılıyor, bekle…';let r;
   const fin=async()=>{if(!r)return;const f=await r.stop();vcR=null;if(tok!==vcTok)return;if(!f)return off('Sesini duyamadım. Mikrofona dokunup biraz daha yüksek sesle söyle.');
-   if(got.length&&acDist(got[0],f)>62){got.length=0;return off('İki söyleyişin birbirine benzemedi. Kelimeyi dinle ve baştan iki kez söyle.')}
-   got.push(f);if(got.length<2){b.classList.remove('on');s.textContent='✓ Güzel. Aynı kelimeyi bir kez daha söyleyeceksin…';setTimeout(()=>{if(tok===vcTok)go()},700);return}
+   got.push(f);
+   // İki söyleyiş çok farklıysa silinmez: bir kez daha istenir, en yakın ikisi saklanır
+   if(got.length===2&&acDist(got[0],got[1])>VCT){b.classList.remove('on');s.textContent='Emin olmak için bir kez daha söyleyeceksin…';setTimeout(()=>{if(tok===vcTok)go()},700);return}
+   if(got.length===3){const pr=[[0,1],[0,2],[1,2]].sort((x,y)=>acDist(got[x[0]],got[x[1]])-acDist(got[y[0]],got[y[1]]))[0];const two=pr.map(i=>got[i]);got.splice(0,3,...two)}
+   if(got.length<2){b.classList.remove('on');s.textContent='✓ Güzel. Aynı kelimeyi bir kez daha söyleyeceksin…';setTimeout(()=>{if(tok===vcTok)go()},700);return}
    VO[enN(en)]=(VO[enN(en)]||[]).filter(x=>!x[1]).slice(-2);if(!got.map(x=>vcAdd(en,x,1)).every(Boolean))return off('Kayıt saklanamadı: tarayıcının depolama alanı dolu ya da kapalı.');
    off('✓ "'+en+'" kaydedildi. Sıradaki kelime geliyor…');vcList();setTimeout(()=>{if(tok===vcTok){drawVc();if(vcW)say(vcW[0])}},1100)};
   try{r=await vcRec({auto:fin})}catch(e){if(tok===vcTok)off(e&&e.name==='NotAllowedError'?'Mikrofon izni verilmedi. Tarayıcının adres çubuğundan mikrofona izin ver ve tekrar dene.':'Mikrofon açılamadı. Takılı olduğundan emin olup tekrar dene.');return}
-  if(tok!==vcTok){r.stop();return}vcR=r;r.fin=fin;s.textContent='🟢 Şimdi söyle: '+en+' ('+(got.length+1)+'/2)'};
+  if(tok!==vcTok){r.stop();return}vcR=r;r.fin=fin;s.textContent='🟢 Şimdi söyle: '+en+' ('+(got.length+1)+'/'+(got.length>1?3:2)+')'};
  b.onclick=()=>{if(vcR){vcR.fin();return}if(b.classList.contains('on'))return;sayN++;try{speechSynthesis.cancel()}catch(e){}go()}}
 function show(t){if(!T.includes(t))t='cards';if(t==='gunluk')drawGy();T.forEach(x=>$('p-'+x).classList.toggle('hide',x!==t));$('tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));if(t==='ses')drawVc();else vcLeave();if(t==='ozel')drawOzel();if(t==='dia')drawDiaTab();if(t==='testler'&&!run)drawTests()}
 $('tabs').onclick=e=>{const b=e.target.closest('[data-t]');if(b){location.hash=b.dataset.t;show(b.dataset.t)}};
