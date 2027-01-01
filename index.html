@@ -873,18 +873,25 @@ let enV=null,tt;
 const toast=m=>{const el=$('toast');el.textContent=m;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),7000)};
 // Çalmayan sesler (ör. Edge'de file:// sayfasında "Online (Natural)" sesler) listeden çıkarılır, yerel sese geçilir
 const badV=new Set();
-const pickV=()=>{try{const en=speechSynthesis.getVoices().filter(v=>/^en([-_]|$)/i.test(v.lang)&&!badV.has(v.name));const nice=v=>/google|natural|online|samantha|daniel/i.test(v.name);enV=en.find(v=>/GB/i.test(v.lang)&&nice(v))||en.find(nice)||en.find(v=>/(GB|US)$/i.test(v.lang))||en[0]||null}catch(e){}};
+// Amerikan İngilizcesi önce gelir (cat = "ket"); çok dilli sesler kısa kelimeyi başka dilde okuyabildiği için sona kalır
+const vPt=v=>(/^en[-_]US/i.test(v.lang)?100:/^en[-_](CA|AU)/i.test(v.lang)?30:/^en[-_]GB/i.test(v.lang)?20:10)+(/google|natural|online|samantha/i.test(v.name)?5:0)-(/multilingual/i.test(v.name)?8:0);
+const pickV=()=>{try{enV=speechSynthesis.getVoices().filter(v=>/^en([-_]|$)/i.test(v.lang)&&!badV.has(v.name)).sort((a,b)=>vPt(b)-vPt(a))[0]||null}catch(e){}};
 try{pickV();speechSynthesis.addEventListener('voiceschanged',pickV)}catch(e){}
 // Önce Claude'un İngilizce sesi (claude.ai sayfasında), yoksa bilgisayarın sesi
 let ttsN=null;
 (async()=>{try{ttsN=window.claude&&window.claude.use?await window.claude.use('tts'):null}catch(e){ttsN=null}})();
-const say=(t,own=true)=>{if(ttsN){ttsN.speak(String(t).slice(0,2000),own?{language:'en',rate:.9}:{rate:.9}).catch(e=>{const c=e&&e.code;if(c==='not_granted'){ttsN=null;sayLocal(t)}else if(c==='rate_limited')toast('Kısa sürede çok fazla sesli okuma istendi. Biraz bekleyip tekrar dene.')});return}sayLocal(t)};
-const sayLocal=t=>{try{if(!enV)pickV();speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';
- u.onerror=e=>{const v=u.voice;if(e.error!=='synthesis-failed'||!v||badV.has(v.name))return;
-  // Çevrimiçi bir ses çalmazsa hepsi elenir (aynı servisi kullanırlar), yerel sese geçilir
-  if(v.localService)badV.add(v.name);else speechSynthesis.getVoices().forEach(x=>{if(!x.localService)badV.add(x.name)});enV=null;pickV();if(enV)sayLocal(t)};
- if(enV){u.voice=enV;u.lang=enV.lang}else if(speechSynthesis.getVoices().length)toast('Bu cihazda İngilizce ses bulunamadı, okuma Türkçe aksanlı olabilir.Windows: Ayarlar › Saat ve dil › Konuşma › Ses ekle › English (United States). Chrome veya Edge tarayıcıda da İngilizce sesler hazır gelir.');
- u.rate=.9;speechSynthesis.speak(u)}catch(e){toast('Bu tarayıcı sesli okumayı desteklemiyor.')}};
+const say=(t,own=true)=>{if(ttsN){ttsN.speak(String(t).slice(0,2000),own?{language:'en-US',rate:.9}:{rate:.9}).catch(e=>{const c=e&&e.code;if(c==='not_granted'){ttsN=null;sayLocal(t)}else if(c==='rate_limited')toast('Kısa sürede çok fazla sesli okuma istendi. Biraz bekleyip tekrar dene.')});return}sayLocal(t)};
+let sayN=0;
+const sayLocal=(t,rate=.9)=>{const n=++sayN;try{speechSynthesis.cancel();pickV();if(enV)return speakEn(t,rate);
+  // Sesler henüz yüklenmediyse kısa süre beklenir; yoksa kelimeyi cihazın varsayılan (Türkçe) sesi okurdu
+  let k=0;const w=()=>{if(n!==sayN)return;pickV();if(enV)return speakEn(t,rate);if(++k<15)return setTimeout(w,100);
+   if(speechSynthesis.getVoices().length)toast('Bu cihazda İngilizce ses bulunamadı, Türkçe aksanla okumamak için ses çalınmadı.Windows: Ayarlar › Saat ve dil › Konuşma › Ses ekle › English (United States). Chrome veya Edge tarayıcıda da İngilizce sesler hazır gelir.');
+   else{const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=rate;speechSynthesis.speak(u)}};w()}catch(e){toast('Bu tarayıcı sesli okumayı desteklemiyor.')}};
+const speakEn=(t,rate)=>{const u=new SpeechSynthesisUtterance(t),v=enV;u.voice=v;u.lang=v.lang.replace('_','-');u.rate=rate;
+ u.onerror=e=>{if(!/synthesis|language-unavailable|voice-unavailable|network/.test(e.error)||badV.has(v.name))return;
+  // Çevrimiçi bir ses çalmazsa hepsi elenir (aynı servisi kullanırlar), yerel İngilizce sese geçilir
+  if(v.localService)badV.add(v.name);else speechSynthesis.getVoices().forEach(x=>{if(!x.localService)badV.add(x.name)});pickV();if(enV)speakEn(t,rate)};
+ speechSynthesis.speak(u)};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b)say(b.dataset.say)});
 
 // Tek ortak ses bağlantısı (tarayıcılar aynı anda açık ses bağlantısı sayısını sınırlar)
@@ -948,7 +955,7 @@ st.mute=st.mute||0;st.pr=st.pr||{};
 const muted=()=>Date.now()<st.mute;
 const spkTurn=p=>micOK()&&!muted()&&Math.random()<p;
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>';
-function micStart(c){try{speechSynthesis.cancel()}catch(e){}micCur=Object.assign({fin:'',last:'',live:false,alts:[]},c);const p=micCur.part;micCur.part=t=>{micCur.last=t;micAlt(micCur,micCur.fin+' '+t);p((micCur.fin+' '+t).trim())};
+function micStart(c){sayN++;try{speechSynthesis.cancel()}catch(e){}micCur=Object.assign({fin:'',last:'',live:false,alts:[]},c);const p=micCur.part;micCur.part=t=>{micCur.last=t;micAlt(micCur,micCur.fin+' '+t);p((micCur.fin+' '+t).trim())};
  clearTimeout(micTo);micTo=setTimeout(micStop,15000);
  if(dicN){dicN.start({language:'en'}).catch(e=>micFail(e&&e.code));return}
  try{const r=new SR();r.lang='en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=10;
@@ -1017,7 +1024,7 @@ function spkHtml(target,heard,s){const miss=s.res.filter(x=>!x.ok).map(x=>x.w.re
  <div><span class="scb" style="color:${s.sc>=80?'var(--ok)':s.sc>=50?'var(--ink)':'var(--red)'}">Telaffuz puanın: %${s.sc}</span></div>
  ${miss.length?`<p style="margin:8px 0 4px">Anlaşılmayan kelimeler: ${miss.map(w=>`<b>${esc(w)}</b> <button class="say" data-say="${esc(w)}" aria-label="${esc(w)} dinle">${SAY}</button>`).join(' ')}</p>${tips.length?`<ul style="margin:4px 0;padding-left:20px">${tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}`:'<p style="margin:8px 0 4px">Tüm kelimeler anlaşıldı. Çok güzel!</p>'}
  <div class="acts"><button class="btn" type="button" data-slow="${esc(target)}">🐢 Yavaş dinle</button><button class="btn" type="button" id="spkre">🎤 Tekrar söyle</button></div><p class="note" style="margin:4px 0 0">Puan, söylediklerinin konuşma tanıma tarafından ne kadar doğru anlaşıldığına göre hesaplanır.</p>`}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-slow]');if(b){if(ttsN)ttsN.speak(b.dataset.slow,{language:'en',rate:.7}).catch(()=>sayLocal(b.dataset.slow));else{try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(b.dataset.slow);u.lang='en-US';if(enV)u.voice=enV;u.rate=.7;speechSynthesis.speak(u)}catch(x){}}}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-slow]');if(b){if(ttsN)ttsN.speak(b.dataset.slow,{language:'en-US',rate:.7}).catch(()=>sayLocal(b.dataset.slow,.7));else sayLocal(b.dataset.slow,.7)}});
 // Mikrofon düğmesini bağlar. onText(duyulan) sonucu işler; onMute "şu anda konuşamıyorum" sonrası normal soruya geçer
 function bindMic(root,onText,onMute){const b=inR(root,'micb'),s=inR(root,'mics'),h=inR(root,'heard');if(!b)return;
  b.onclick=()=>{if(micCur){micStop();return}
