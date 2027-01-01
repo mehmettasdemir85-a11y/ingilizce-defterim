@@ -939,7 +939,7 @@ const pool=lv=>{const a=poolAll(lv);if(lv!==stg().L||a.length<12)return a;return
 // Konuşarak cevap: claude.ai'de Claude'un dikte özelliği, masaüstü kopyada tarayıcının konuşma tanıması (Chrome/Edge)
 let dicN=null,micCur=null,micRec=null,micDenied=false,micTo=null;
 (async()=>{try{dicN=window.claude&&window.claude.use?await window.claude.use('dictation'):null}catch(e){dicN=null}
- if(dicN){dicN.onPartial(({text})=>{if(micCur)micCur.part(text)});dicN.onFinal(({text})=>{if(micCur){micCur.fin+=' '+text;micCur.part('')}});dicN.onState(({state})=>{if(!micCur)return;if(state==='listening')micCur.live=true;else if(state==='idle'&&micCur.live)micEnd()})}})();
+ if(dicN){dicN.onPartial(({text})=>{if(micCur)micCur.part(text)});dicN.onFinal(({text})=>{if(micCur){micCur.fin+=' '+text;micCur.part('')}});dicN.onState(({state})=>{if(!micCur)return;if(state==='listening'){micCur.live=true;micReady(micCur)}else if(state==='idle'&&micCur.live)micEnd()})}})();
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 // srBroken: tarayıcının konuşma tanıması hiç başlamıyorsa (ör. Microsoft Edge uygulama penceresi) mikrofonlu sorular kapanır
 let srBroken=false;
@@ -954,12 +954,14 @@ function micStart(c){try{speechSynthesis.cancel()}catch(e){}micCur=Object.assign
  try{const r=new SR();r.lang='en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=10;
   r.onresult=ev=>{if(!micCur)return;let fin='',part='';for(const x of ev.results){if(x.isFinal)fin+=x[0].transcript+' ';else part+=x[0].transcript}
    for(let k=0;k<10;k++)micAlt(micCur,[...ev.results].map(x=>(x[k]||x[0]).transcript).join(' '));micCur.fin=fin.trim();micCur.part(part)};
-  r.onerror=ev=>micFail(ev.error);r.onend=()=>micEnd();micRec=r;let up=false;r.onstart=r.onaudiostart=()=>{up=true};r.start();
+  r.onerror=ev=>micFail(ev.error);r.onend=()=>micEnd();micRec=r;let up=false;const c0=micCur;r.onstart=()=>{up=true;setTimeout(()=>micReady(c0),900)};r.onaudiostart=()=>{up=true;setTimeout(()=>micReady(c0),150)};r.start();
   // Başlama olayı gelmezse servis çalışmıyor demektir; izin sorusu açıksa beklemeye devam edilir
   let n=0,g=0;const wd=async()=>{if(up||micRec!==r)return;let ps='granted';try{ps=(await navigator.permissions.query({name:'microphone'})).state}catch(e){}
    if(up||micRec!==r)return;if(ps==='denied'){try{r.abort()}catch(e){}return micFail('not-allowed')}
    if(ps==='prompt'){if(++n<5){clearTimeout(micTo);micTo=setTimeout(micStop,15000);return setTimeout(wd,6000)}}
    else if(++g<2)return setTimeout(wd,4500);try{r.abort()}catch(e){}srBroken=true;micFail('no-service')};setTimeout(wd,6000)}catch(e){micFail('start')}}
+// Mikrofon açılmadan konuşulursa kelimenin başı kesilir; "Şimdi söyle" yazısı ancak ses alınmaya başlayınca çıkar
+function micReady(c){if(c&&c===micCur&&!c.rdy){c.rdy=true;if(c.ready)c.ready()}}
 function micStop(){clearTimeout(micTo);if(!micCur)return;const c=micCur;setTimeout(()=>{if(micCur===c)micEnd()},2500);if(dicN)dicN.stop().catch(()=>{}).finally(micEnd);else if(micRec)try{micRec.stop()}catch(e){micEnd()}}
 function micEnd(){clearTimeout(micTo);const c=micCur;if(!c)return;micCur=null;micRec=null;const t=(c.fin+' '+c.last).trim();c.done(t||c.alts[0]||'',c.alts)}
 // Tanımanın bütün tahminleri saklanır; cevap bunların en uygununa göre değerlendirilir
@@ -980,18 +982,30 @@ function wordOk(h,n){if(h===n)return true;if(HOMO.some(g=>g.includes(h)&&g.inclu
  if(known(h))return false;
  if(n.length>=4&&lev(h,n)<=1)return true;if(n.length>=8&&lev(h,n)<=2)return true;
  const a=ph(h),b=ph(n);return b.length>1&&(a===b||a===b+'s')}
+// Tek kelimelik kartta: duyulan şey ilk sesi aynı ve en çok bir sesi farklıysa, daha yakın başka ders kelimesi de yoksa kabul edilir
+function nearW(h,n){if(known(h))return false;const a=ph(h),b=ph(n);if(b.length<2||a[0]!==b[0]||lev(a,b)>1)return false;return !ALL.some(v=>{const e=enN(v[0]);return e!==n&&!e.includes(' ')&&ph(e)===a})}
 // Söylenen ile hedefi kelime kelime karşılaştırır; tanımanın tahminleri içinden en iyisini seçer
-function speakScore(target,heard,alts){let best=null;for(const h of [heard,...(alts||[])]){const r=spk1(target,h);if(!best||r.sc>best.sc)best=r;if(best.sc===100)break}return best}
+function speakScore(target,heard,alts){const mh=(st.mh||{})[enN(target)];if(mh&&[heard,...(alts||[])].some(h=>mh.includes(enN(h))))return{res:target.split(/\s+/).map(w=>({w,n:enN(w),ok:true})).filter(x=>x.n),sc:100,h:target};
+ let best=null;for(const h of [heard,...(alts||[])]){const r=spk1(target,h);if(!best||r.sc>best.sc)best=r;if(best.sc===100)break}return best}
 function spk1(target,heard){const T=target.split(/\s+/).map(w=>({w,n:enN(w)})).filter(x=>x.n),H=enN(numW(heard)).split(' ').filter(Boolean);let p=0;
  if(H.length&&H.join('')===T.map(t=>t.n).join(''))return{res:T.map(t=>({...t,ok:true})),sc:100,h:heard};
  // Tek kelimede "an egg", "egg egg" gibi söyleyişler de geçerli; ama cümle içinde geçmesi yetmez
  const win=T.length===1?(H.length<=3?3:0):4;
- const res=T.map(t=>{for(let j=p;j<Math.min(H.length,p+win);j++){if(wordOk(H[j],t.n)){p=j+1;return{...t,ok:true}}}return{...t,ok:false}});
+ const res=T.map(t=>{for(let j=p;j<Math.min(H.length,p+win);j++){if(wordOk(H[j],t.n)||(T.length===1&&nearW(H[j],t.n))){p=j+1;return{...t,ok:true}}}return{...t,ok:false}});
  return{res,sc:res.length?Math.round(res.filter(x=>x.ok).length/res.length*100):0,h:heard}}
 // Anlaşılmayan söyleyiş hemen yanlış sayılmaz: toplam 3 deneme hakkı vardır
-let micTry=0;
-function micAgain(h,giveUp){micTry++;if(micTry>=3)return false;const s=$('mics');s.textContent=`"${h}" diye duydum. Yanlış duymuş olabilirim; mikrofona dokunup tekrar söyle. (${micTry+1}. deneme, 3 hakkın var)`;
- if(!$('mgive')){const g=document.createElement('button');g.type='button';g.className='btn mute';g.id='mgive';g.textContent='Bilmiyorum, cevabı göster';g.onclick=()=>{if(micCur){const x=micCur;micCur=null;try{dicN?dicN.stop().catch(()=>{}):micRec&&micRec.abort()}catch(e){}}giveUp()};$('mute').before(g)}return true}
+// Kelime kartı (fc) ve cümle (sn) aynı anda mikrofonlu olabilir; öğeler ve deneme sayısı bölüme göre ayrı tutulur
+const inR=(root,id)=>$(root).querySelector('#'+id),micS={fc:{n:0,h:[]},sn:{n:0,h:[]}};const micNew=root=>{micS[root]={n:0,h:[]}};
+const micKill=()=>{if(micCur){micCur=null;try{dicN?dicN.stop().catch(()=>{}):micRec&&micRec.abort()}catch(e){}}};
+// Program yanlış duyduysa son sözü kullanıcı söyler; onaylanan yanlış duyuşlar hatırlanır ve bir daha doğru sayılır
+function micAsk(root,tg,yes,no){const micHrd=micS[root].h;micKill();const w=inR(root,'micb').closest('.micw');
+ w.outerHTML=`<div class="fb" id="mask" style="margin-top:16px"><div>Doğrusu: <b>${esc(tg)}</b> <button class="say" data-say="${esc(tg)}" aria-label="Dinle">${SAY}</button></div><div class="meta" style="margin-top:6px">Ben "${esc(micHrd.join('", "'))}" diye duydum. Sen doğrusunu mu söylemiştin?</div><div class="acts" style="margin-top:12px"><button class="btn g" type="button" id="mky">Evet, doğru söyledim</button><button class="btn" type="button" id="mkn">Hayır, bilemedim</button></div></div>`;
+ const h=micHrd.slice();say(tg);
+ inR(root,'mky').onclick=()=>{const k=enN(tg),m=st.mh||(st.mh={});m[k]=[...new Set([...(m[k]||[]),...h.map(enN).filter(Boolean)])].slice(-12);save();inR(root,'mask').remove();yes()};
+ inR(root,'mkn').onclick=()=>{inR(root,'mask').remove();no(h[h.length-1]||'Bilmiyorum')}}
+function micAgain(root,h,giveUp,ask){const M=micS[root];M.n++;if(h)M.h.push(h);if(M.n>=3){if(ask){ask();return true}return false}const s=inR(root,'mics');s.textContent=`"${h}" diye duydum. Yanlış duymuş olabilirim; mikrofona dokunup tekrar söyle. (${M.n+1}. deneme, 3 hakkın var)`;
+ if(!inR(root,'mgive')){const g=document.createElement('button');g.type='button';g.className='btn mute';g.id='mgive';g.textContent='Bilmiyorum, cevabı göster';g.onclick=()=>{micKill();giveUp()};inR(root,'mute').before(g);
+  if(ask){const k=document.createElement('button');k.type='button';k.className='btn g mute';k.id='mright';k.textContent='Doğru söyledim, yanlış duydun';k.onclick=ask;g.before(k)}}return true}
 const PTIP=[[/th/,'"th" sesi için dilinin ucunu üst ve alt dişlerinin arasına koy ve hafifçe üfle (think, the). "t" ya da "d" gibi söyleme.'],[/^(kn|wr)|mb$|gh|^h?our/,'Bu kelimede okunmayan harf var (knife, write, climb, night, hour). Doğru söylenişini dinle ve öyle tekrar et.'],[/^w|wh/,'"w" sesi için dudaklarını yuvarlayıp öne uzat; Türkçedeki "v" gibi dişlerini dudağına değdirme (water, we).'],[/v/,'"v" sesinde üst dişlerin alt dudağına hafifçe değer (very, have); "w" ile karıştırma.'],[/ee|ea|ie/,'"ee / ea" uzun "ii" sesidir (sheep, eat); kısa "ı/i" ile söylenen "ship, it" ile karıştırma.'],[/ng$/,'Sondaki "ng" sesinde "g" harfini ayrıca söyleme; ses genizden çıkar (sing, morning).'],[/r/,'İngilizce "r" dili damağa vurmadan, dil hafifçe geriye kıvrılarak söylenir (car, red).'],[/[a-z]/,'Kelimenin sonundaki sesi yutma ve vurguyu doğru heceye koy. Doğru söylenişini dinleyip yavaşça tekrar et.']];
 function tipsFor(ws){const out=[];ws.forEach(w=>{const t=PTIP.find(([re])=>re.test(w.toLowerCase()));if(t&&!out.includes(t[1]))out.push(t[1])});return out.slice(0,3)}
 function prRec(res){res.forEach(x=>{const r=st.pr[x.n]||(st.pr[x.n]=[0,0]);r[x.ok?0:1]++});save()}
@@ -1005,14 +1019,14 @@ function spkHtml(target,heard,s){const miss=s.res.filter(x=>!x.ok).map(x=>x.w.re
  <div class="acts"><button class="btn" type="button" data-slow="${esc(target)}">🐢 Yavaş dinle</button><button class="btn" type="button" id="spkre">🎤 Tekrar söyle</button></div><p class="note" style="margin:4px 0 0">Puan, söylediklerinin konuşma tanıma tarafından ne kadar doğru anlaşıldığına göre hesaplanır.</p>`}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-slow]');if(b){if(ttsN)ttsN.speak(b.dataset.slow,{language:'en',rate:.7}).catch(()=>sayLocal(b.dataset.slow));else{try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(b.dataset.slow);u.lang='en-US';if(enV)u.voice=enV;u.rate=.7;speechSynthesis.speak(u)}catch(x){}}}});
 // Mikrofon düğmesini bağlar. onText(duyulan) sonucu işler; onMute "şu anda konuşamıyorum" sonrası normal soruya geçer
-function bindMic(onText,onMute){const b=$('micb'),s=$('mics'),h=$('heard');if(!b)return;
+function bindMic(root,onText,onMute){const b=inR(root,'micb'),s=inR(root,'mics'),h=inR(root,'heard');if(!b)return;
  b.onclick=()=>{if(micCur){micStop();return}
-  b.classList.add('on');b.setAttribute('aria-label','Konuşmayı bitir');s.textContent='Dinliyorum… bitince mikrofona tekrar dokun';h.textContent='';
-  micStart({part:t=>{h.textContent=t},done:(t,al)=>{b.classList.remove('on');b.setAttribute('aria-label','Konuşmaya başla');if(!t){s.textContent='Sesini duyamadım. Mikrofona dokunup tekrar dene.';return}s.textContent='Mikrofona dokun ve konuş';onText(t,al)},
+  b.classList.add('on');b.setAttribute('aria-label','Konuşmayı bitir');s.textContent='Mikrofon açılıyor, bekle…';h.textContent='';
+  micStart({ready:()=>{s.textContent='🟢 Şimdi söyle'},part:t=>{h.textContent=t},done:(t,al)=>{b.classList.remove('on');b.setAttribute('aria-label','Konuşmaya başla');if(!t){s.textContent='Sesini duyamadım. Mikrofona dokunup tekrar dene.';return}s.textContent='Mikrofona dokun ve konuş';onText(t,al)},
    err:c=>{b.classList.remove('on');const edge=/Edg\//.test(navigator.userAgent);
     s.textContent=micDenied?'Mikrofon izni verilmedi. Konuşmalı sorular kapatıldı, yazarak devam edebilirsin.':c==='no-service'?(edge?'Microsoft Edge bu pencerede konuşma tanımayı çalıştıramıyor. Bilgisayarına Google Chrome kurarsan program onunla açılır ve mikrofonlu sorular çalışır. Şimdilik konuşmalı sorular kapatıldı.':'Bu tarayıcıda konuşma tanıma çalışmıyor. Konuşmalı sorular kapatıldı, yazarak devam edebilirsin.'):c==='network'?'Konuşma tanıma için internet bağlantısı gerekiyor. Bağlantını kontrol edip tekrar dene.':c==='audio-capture'?'Mikrofon bulunamadı. Mikrofonun takılı ve Windows ses ayarlarında açık olduğundan emin ol.':c==='no-speech'?'Sesini duyamadım. Mikrofona dokunup tekrar dene.':'Mikrofon şu an kullanılamıyor. Tekrar dene ya da "Şu anda konuşamıyorum"a bas.';
     if(micDenied||srBroken)setTimeout(onMute,c==='no-service'?6000:2500)}})};
- $('mute').onclick=()=>{if(micCur){micCur=null;try{dicN?dicN.stop().catch(()=>{}):micRec&&micRec.abort()}catch(e){}}st.mute=Date.now()+600000;save();toast('10 dakika boyunca konuşarak cevap verilecek soru çıkmayacak.');onMute()}}
+ inR(root,'mute').onclick=()=>{if(micCur){micCur=null;try{dicN?dicN.stop().catch(()=>{}):micRec&&micRec.abort()}catch(e){}}st.mute=Date.now()+600000;save();toast('10 dakika boyunca konuşarak cevap verilecek soru çıkmayacak.');onMute()}}
 function muteBar(){if(!muted()||!(dicN||SR))return'';const m=Math.ceil((st.mute-Date.now())/60000);return `<div class="mbar">🔇 Konuşmalı sorular ${m} dakika daha kapalı. <button type="button" data-unmute="1">Şimdi aç</button></div>`}
 document.addEventListener('click',e=>{if(e.target.closest('[data-unmute]')){st.mute=0;save();e.target.closest('.mbar').remove();toast('Konuşmalı sorular yeniden açıldı; sonraki sorulardan itibaren karşına çıkacak.')}});
 
@@ -1045,15 +1059,15 @@ function drawSpeak(){const[en,tr,lv,ex]=cur,b=st.box[en]||0,say=curDir==='tr';
  ${say?`<div class="big"><span class="mark">${esc(tr)}</span></div><p class="meta">Bu kelimenin İngilizcesini mikrofona söyle.</p>`
  :`<div class="big"><span class="mark">${esc(en)}</span> <button class="say" data-say="${esc(en)}" aria-label="Dinle">${SAY}</button></div><p class="ex">${esc(ex)} <button class="say" data-say="${esc(ex)}" aria-label="Cümleyi dinle">${SAY}</button></p><p class="meta">Önce dinle, sonra örnek cümleyi mikrofona sesli oku.</p>`}
  ${micBox()}<div id="cfb"></div></div>`;
- micTry=0;const end=(t,s)=>{if(!say||s.sc>0||lev(enN(t),enN(en))<=3)prRec(s.res);$('micb').closest('.micw').remove();
-  if(say){finishWord(s.sc===100,t,`<div id="spkr" style="margin:8px 0">${spkHtml(en,t,s)}</div>`);reBind(en);return}
+ micNew('fc');const end=(t,s)=>{if(!say||s.sc>0||lev(enN(t),enN(en))<=3)prRec(s.res);inR('fc','micb').closest('.micw').remove();
+  if(say){finishWord(s.sc===100,t,`<div id="spkr" style="margin:8px 0">${spkHtml(en,t,s)}</div>`);reBind('fc',en);return}
   gain(s.sc>=80?5:2);dsInc('c');
   $('cfb').innerHTML=`<div class="fb"><b class="${s.sc>=80?'ok':'no'}">${s.sc>=80?'Çok güzel okudun! +5 XP':s.sc>=50?'Fena değil, biraz daha pratik yapalım. +2 XP':'Bu cümleyi birlikte tekrar deneyelim. +2 XP'}</b><div id="spkr">${spkHtml(ex,t,s)}</div></div><div class="acts"><button class="btn p" id="cnext">Sonraki kelime</button></div>`;
-  $('cnext').onclick=nextCard;reBind(ex)};
- bindMic((t,al)=>{const s=speakScore(say?en:ex,t,al);t=s.sc?s.h:t;if(s.sc<(say?100:50)&&micAgain(t,()=>{if(say){$('micb').closest('.micw').remove();finishWord(false,'Bilmiyorum')}else nextCard()}))return;end(t,s)},()=>{curSpk=false;drawCard()})}
+  $('cnext').onclick=nextCard;reBind('fc',ex)};
+ bindMic('fc',(t,al)=>{const s=speakScore(say?en:ex,t,al);t=s.sc?s.h:t;if(s.sc<(say?100:50)&&micAgain('fc',t,()=>{if(say){inR('fc','micb').closest('.micw').remove();finishWord(false,'Bilmiyorum')}else nextCard()},say?()=>micAsk('fc',en,()=>finishWord(true,en),h=>finishWord(false,h)):null))return;end(t,s)},()=>{curSpk=false;drawCard()})}
 // Sonuçtan sonra "Tekrar söyle": yalnızca pratik, puanı ve ipuçlarını yeniler
-function reBind(tg){const r=$('spkre');if(!r)return;r.onclick=()=>{if(micCur){micStop();return}r.textContent='⏹ Dinliyorum… bitirmek için bas';
- micStart({part:t=>{r.textContent='⏹ '+(t||'Dinliyorum…')},done:(t,al)=>{if(!t){r.textContent='🎤 Duyamadım, tekrar söyle';return}const s=speakScore(tg,t,al);t=s.h;prRec(s.res);$('spkr').innerHTML=spkHtml(tg,t,s);reBind(tg)},
+function reBind(root,tg){const r=inR(root,'spkre');if(!r)return;r.onclick=()=>{if(micCur){micStop();return}r.textContent='Mikrofon açılıyor, bekle…';
+ micStart({ready:()=>{r.textContent='🟢 Şimdi söyle'},part:t=>{r.textContent='⏹ '+(t||'Dinliyorum…')},done:(t,al)=>{if(!t){r.textContent='🎤 Duyamadım, tekrar söyle';return}const s=speakScore(tg,t,al);t=s.h;prRec(s.res);inR(root,'spkr').innerHTML=spkHtml(tg,t,s);reBind(root,tg)},
   err:()=>{r.textContent=micDenied?'Mikrofon izni verilmedi':'🎤 Tekrar söyle'}})}}
 let curDir='en';
 // Cevaplama yöntemleri
@@ -1155,10 +1169,10 @@ function drawSentSpk(done){const[en,tr]=S[sCur];$('ssc').textContent=`Doğru: ${
  <p class="meta">Bu cümleyi İngilizce olarak mikrofona söyle.</p>
  ${done?'':sHint?`<div class="pool">${chips.map(c=>`<span class="w" style="cursor:default">${esc(c.t)}</span>`).join('')}</div>`:'<div class="acts" style="margin-top:6px"><button class="btn" id="shint">İpucu: kelimeleri göster</button></div>'}
  ${done?`<div id="sfb">${done}</div><div class="acts"><button class="btn" data-say="${esc(en)}">Doğrusunu dinle</button><button class="btn p" id="sn2">Sonraki cümle</button></div>`:micBox()}</div>${muteBar()}`;
- if(done){$('sn2').onclick=()=>{si++;sent()};reBind(en);return}
+ if(done){$('sn2').onclick=()=>{si++;sent()};reBind('sn',en);return}
  if($('shint'))$('shint').onclick=()=>{sHint=true;drawSentSpk()};
- micTry=0;bindMic((t,al)=>{const s=speakScore(en,t,al),ok=s.sc>=80;t=s.sc?s.h:t;
-  if(!ok&&micAgain(t,()=>{st.s[1]++;save();rec('s:'+sCur,'Cümle kurma',false,'Bilmiyorum');drawSentSpk(`<div class="fb"><b class="no">Doğrusu:</b> <b>${esc(en)}</b></div>`)}))return;prRec(s.res);st.s[1]++;if(ok){st.s[0]++;gain(sHint?10:15)}else save();rec('s:'+sCur,'Cümle kurma',ok,t);
+ micNew('sn');bindMic('sn',(t,al)=>{const s=speakScore(en,t,al),ok=s.sc>=80;t=s.sc?s.h:t;
+  if(!ok&&micAgain('sn',t,()=>{st.s[1]++;save();rec('s:'+sCur,'Cümle kurma',false,'Bilmiyorum');drawSentSpk(`<div class="fb"><b class="no">Doğrusu:</b> <b>${esc(en)}</b></div>`)},()=>micAsk('sn',en,()=>{const x=sHint?10:15;st.s[1]++;st.s[0]++;gain(x);rec('s:'+sCur,'Cümle kurma',true,en);drawSentSpk(`<div class="fb"><b class="ok">Harika! +${x} XP</b></div>`)},h=>{st.s[1]++;save();rec('s:'+sCur,'Cümle kurma',false,h);drawSentSpk(`<div class="fb"><b class="no">Doğrusu:</b> <b>${esc(en)}</b></div>`)})))return;prRec(s.res);st.s[1]++;if(ok){st.s[0]++;gain(sHint?10:15)}else save();rec('s:'+sCur,'Cümle kurma',ok,t);
   drawSentSpk(`<div class="fb"><b class="${ok?'ok':'no'}">${ok?`Harika! +${sHint?10:15} XP`:'Tam olmadı.'}</b>${ok&&s.sc===100?'':`<br>Doğrusu: <b>${esc(en)}</b>`}<div id="spkr" style="margin-top:8px">${spkHtml(en,t,s)}</div></div>`)},()=>{sSpk=false;drawSent()})}
 function drawSent(done){if(sSpk&&micOK()&&!muted())return drawSentSpk(done);const[en,tr]=S[sCur];
  $('ssc').textContent=`Doğru: ${st.s[0]} / ${st.s[1]}`;
