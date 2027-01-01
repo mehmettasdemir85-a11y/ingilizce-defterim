@@ -293,7 +293,7 @@ h3{font-size:19px;margin:32px 0 4px}
 @media(prefers-reduced-motion:no-preference){.pop{animation:pop .35s ease}@keyframes pop{from{transform:translateY(8px);opacity:0}}}
 @media(max-width:700px){.scene{opacity:.3}}
 @media(max-width:600px){.cover{padding-top:20px}.st div{font-size:22px}.ring{width:80px;height:80px}.opts{grid-template-columns:minmax(0,1fr)}.pgrid,.fm{grid-template-columns:minmax(0,1fr)}.idc{position:static}.boxes{grid-template-columns:repeat(3,minmax(0,1fr))}.vin{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:8px 8px}.card{min-height:300px}}
-#fc .pop{cursor:pointer}#fc .pic:disabled,#fc .opt:disabled{pointer-events:none}
+#fc .pop{cursor:pointer}#fc .pic.ok,#fc .opt.ok{border-color:var(--ok)}#fc .pic.no,#fc .opt.no{border-color:var(--red)}
 </style>
 </head>
 <body>
@@ -327,7 +327,7 @@ h3{font-size:19px;margin:32px 0 4px}
   <div class="lv" id="cm" role="group" aria-label="Cevaplama yöntemi" style="margin-bottom:14px"><button class="chip" data-m="pic">Görsel seç</button><button class="chip" data-m="choice">Kelime seç</button><button class="chip" data-m="write">Türkçesini yaz</button><button class="chip" data-m="classic">Klasik kart</button></div>
   <div class="card" id="fc"></div>
   <div class="boxes" id="boxes"></div>
-  <p class="note">Kutu sistemi: doğru bildiğin kelime bir üst kutuya geçer, bilemediğin ilk kutuya döner. 3. kutuya ulaşan kelime öğrenilmiş sayılır. Kısayollar: 1–4 tuşları şık seçer, klasik kartta Boşluk tuşu kartı çevirir. Karta dokununca İngilizce kelime sesli okunur.</p>
+  <p class="note">Kutu sistemi: doğru bildiğin kelime bir üst kutuya geçer, bilemediğin ilk kutuya döner. 3. kutuya ulaşan kelime öğrenilmiş sayılır. Kısayollar: 1–4 tuşları şık seçer, klasik kartta Boşluk tuşu kartı çevirir. Karta ya da kutucuklara dokununca İngilizce kelime sesli okunur; cevaptan sonra dört kutucuğu da tek tek dinleyebilirsin.</p>
  </section>
  <section id="p-testler" class="hide">
   <div id="tl">
@@ -1023,19 +1023,19 @@ const TRQ=()=>curDir==='tr'&&(st.cm||'pic')!=='classic';
 function head(){const[en,tr,lv]=cur,b=st.box[en]||0;return `<div class="meta"><span class="tag">${esc(lv)}</span><span class="tag">${TRQ()?'Türkçe → İngilizce':'İngilizce → Türkçe'}</span><span>Kutu ${b}</span>${curWeak?WK:''}</div><div class="big">${TRQ()?`<span class="mark">${esc(tr)}</span>`:`<span class="mark">${esc(en)}</span> <button class="say" data-say="${esc(en)}" aria-label="Dinle">${SAY}</button>`}</div>`}
 const enN=s=>s.toLowerCase().replace(/[’']/g,'').replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
 function checkEn(ans,en){const a=enN(ans),e=enN(en);if(!a)return 0;if(a===e||a==='to '+e)return 2;if(e.length>=5&&lev(a,e)<=1)return 1;return 0}
-function finishWord(ok,pick,extra){dsInc('c');const[en,tr,,ex]=cur,b=st.box[en]||0;st.box[en]=ok?Math.min(5,b+1):0;if(ok)gain(5);rec('w:'+en,wTopic(cur),ok,pick);boxes();if(!curSpk&&['pic','choice'].includes(st.cm||'pic'))say(en);
+function finishWord(ok,pick,extra){dsInc('c');const[en,tr,,ex]=cur,b=st.box[en]||0;st.box[en]=ok?Math.min(5,b+1):0;if(ok)gain(5);rec('w:'+en,wTopic(cur),ok,pick);boxes();
  $('cfb').innerHTML=`<div class="fb"><b class="${ok?'ok':'no'}">${ok?'Doğru! +5 XP':'Yanlış.'}</b> ${extra||''}<b>${esc(en)}</b> = ${esc(tr)}<br><i>${esc(ex)}</i> <button class="say" data-say="${esc(ex)}" aria-label="Cümleyi dinle">${SAY}</button></div><div class="acts"><button class="btn p" id="cnext">Sonraki kelime</button></div>`;
  $('cnext').onclick=()=>{nextCard();const w=$('wans');if(w)w.focus()};$('cnext').focus()}
 function drawPic(){const opts=shuf([cur,...distract(cur,3,true)]);
  const t=TRQ();
  $('fc').innerHTML=`<div class="pop">${head()}<p class="meta">${t?'Bu kelimenin İngilizcesi hangisi? Doğru resme ve kelimeye dokun.':'Bu kelime hangi görsel? Doğru resme dokun.'}</p><div class="pics">${opts.map((o,i)=>`<button class="pic" data-i="${i}"><span class="em">${PICM[o[0]]}</span><span class="pl">${t?esc(o[0]):''}</span></button>`).join('')}</div><div id="cfb"></div></div>`;
- $('fc').querySelector('.pics').onclick=e=>{const b=e.target.closest('.pic');if(!b||b.disabled)return;const o=opts[+b.dataset.i],ok=o===cur;
-  $('fc').querySelectorAll('.pic').forEach((x,j)=>{x.disabled=true;x.querySelector('.pl').textContent=opts[j][0]+' · '+opts[j][1];if(opts[j]===cur)x.classList.add('ok');else if(x===b)x.classList.add('no')});
+ $('fc').querySelector('.pics').onclick=e=>{const b=e.target.closest('.pic');if(!b)return;const o=opts[+b.dataset.i],ok=o===cur;say(o[0]);if(b.dataset.done)return;
+  $('fc').querySelectorAll('.pic').forEach((x,j)=>{x.dataset.done='1';x.setAttribute('aria-label',opts[j][0]+', '+opts[j][1]+'. Dinle');x.querySelector('.pl').textContent=opts[j][0]+' · '+opts[j][1];if(opts[j]===cur)x.classList.add('ok');else if(x===b)x.classList.add('no')});
   finishWord(ok,o[1],ok?'':'Seçtiğin resim: '+esc(o[0])+'. ')}}
 function drawChoice(){const opts=shuf([cur,...distract(cur,3,false)]),t=TRQ(),A=t?0:1,B=t?1:0;
  $('fc').innerHTML=`<div class="pop">${head()}<p class="meta">${t?'Bu kelimenin İngilizcesi hangisi?':'Bu kelimenin Türkçesi hangisi?'}</p><div class="opts">${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o[A])}<small></small></button>`).join('')}</div><div id="cfb"></div></div>`;
- $('fc').querySelector('.opts').onclick=e=>{const b=e.target.closest('.opt');if(!b||b.disabled)return;const o=opts[+b.dataset.i],ok=o===cur;
-  $('fc').querySelectorAll('.opt').forEach((x,j)=>{x.disabled=true;x.querySelector('small').textContent=opts[j][B];if(opts[j]===cur)x.classList.add('ok');else if(x===b)x.classList.add('no')});
+ $('fc').querySelector('.opts').onclick=e=>{const b=e.target.closest('.opt');if(!b)return;const o=opts[+b.dataset.i],ok=o===cur;say(o[0]);if(b.dataset.done)return;
+  $('fc').querySelectorAll('.opt').forEach((x,j)=>{x.dataset.done='1';x.querySelector('small').textContent=opts[j][B];if(opts[j]===cur)x.classList.add('ok');else if(x===b)x.classList.add('no')});
   finishWord(ok,o[A])}}
 const trN=s=>s.toLocaleLowerCase('tr').replace(/\(.*?\)/g,' ').replace(/[^a-zçğıöşü\s]/g,' ').replace(/\s+/g,' ').trim();
 const fold=s=>trN(s).replace(/ı/g,'i').replace(/ş/g,'s').replace(/ğ/g,'g').replace(/ü/g,'u').replace(/ö/g,'o').replace(/ç/g,'c');
